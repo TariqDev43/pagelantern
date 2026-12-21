@@ -1,0 +1,102 @@
+{
+ "ls": {
+  "reader.pos.3d7a0177f1dddac140-2nk": "{\"mode\":\"book\",\"c\":2,\"f\":0,\"page\":1,\"pct\":1,\"t\":1797835806648}",
+  "reader.snip.3d7a0177f1dddac140-2nk": "{\"title\":\"The Shelf of Unread Things\",\"ch\":\"The last page\",\"a\":\"Reading a book to its end is a small promise kept. The final page is only paper, yet it weighs more than the others, the way the last stair is somehow\",\"b\":\"taller.\",\"nl\":\"5\",\"nr\":\"6\"}",
+  "reader.settings": "{\"style\":\"classic\",\"font\":\"lora\",\"size\":23,\"lh\":1.6,\"margin\":44,\"pages\":\"auto\",\"fancy\":\"off\",\"mode\":\"dark\",\"lightTheme\":\"paper\",\"darkTheme\":\"night\"}",
+  "reader.last": "3d7a0177f1dddac140-2nk"
+ },
+ "version": 2,
+ "stores": {
+  "anns": [
+   {
+    "id": "1af27d5a-bac2-47fc-aed5-21222f15076c",
+    "bookId": "3d7a0177f1dddac140-2nk",
+    "bt": "The Shelf of Unread Things",
+    "type": "hl",
+    "c": 0,
+    "start": 166,
+    "end": 193,
+    "quote": "On Sundays she sat below it",
+    "prefix": "the weight of good intentions.",
+    "suffix": " with tea and picked a spine a",
+    "ct": "The first shelf",
+    "cf": 0.5949820788530465,
+    "bpct": 0,
+    "color": "y",
+    "t": 1797835799000,
+    "u": 1797835799000
+   },
+   {
+    "id": "1c96991e-ea4b-4cc4-80d5-6dbb2871f8a4",
+    "bookId": "3d7a0177f1dddac140-2nk",
+    "bt": "The Shelf of Unread Things",
+    "type": "hl",
+    "c": 0,
+    "start": 16,
+    "end": 37,
+    "quote": "Marnie kept one shelf",
+    "prefix": "\nThe first shelf",
+    "suffix": " for books she had not read ye",
+    "ct": "The first shelf",
+    "cf": 0.05734767025089606,
+    "bpct": 0,
+    "color": "y",
+    "t": 1797835798241,
+    "u": 1797835798241
+   },
+   {
+    "id": "5fadcc8f-f71f-4a9a-97d9-49c98599f464",
+    "bookId": "3d7a0177f1dddac140-2nk",
+    "bt": "The Shelf of Unread Things",
+    "type": "bm",
+    "c": 2,
+    "f": 0,
+    "col": 0,
+    "title": "The last page",
+    "bpct": 1,
+    "t": 1797835802321,
+    "u": 1797835802321
+   },
+   {
+    "id": "e0dd2640-e89f-4c0d-ab80-7693fe326d88",
+    "bookId": "3d7a0177f1dddac140-2nk",
+    "bt": "The Shelf of Unread Things",
+    "type": "note",
+    "text": "Invented margin note: the clocks are the funniest part.",
+    "links": [
+     {
+      "hid": "1af27d5a-bac2-47fc-aed5-21222f15076c",
+      "c": 0,
+      "start": 166,
+      "end": 193,
+      "quote": "On Sundays she sat below it",
+      "prefix": "the weight of good intentions.",
+      "suffix": " with tea and picked a spine a",
+      "ct": "The first shelf",
+      "cf": 0.5949820788530465,
+      "bpct": 0
+     }
+    ],
+    "t": 1797835799011,
+    "u": 1797835799770
+   }
+  ],
+  "books": [
+   {
+    "id": "3d7a0177f1dddac140-2nk",
+    "kind": "epub",
+    "title": "The Shelf of Unread Things",
+    "author": "Test Author Invented",
+    "cover": null,
+    "size": 3440,
+    "added": 1797835795388,
+    "blob": {
+     "__blob": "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",
+     "type": "application/epub+zip"
+    },
+    "opened": 1797835806099
+   }
+  ],
+  "parsed": []
+ }
+}

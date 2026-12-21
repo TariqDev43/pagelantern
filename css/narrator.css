@@ -1,0 +1,43 @@
+/* Narrator (read aloud, v1.7.0). Uses the app's theme variables, so every theme works. */
+.narrgrp{display:inline-flex;align-items:center;gap:0}
+#btnNarr .n-pause,#nbPlay .n-pause{display:none}
+#btnNarr[aria-pressed=true] .n-play,#nbPlay[aria-pressed=true] .n-play{display:none}
+#btnNarr[aria-pressed=true] .n-pause,#nbPlay[aria-pressed=true] .n-pause{display:inline}
+#btnNarr .n-play,#nbPlay .n-play{fill:currentColor}
+#btnNarr.on,#btnNarr.on:hover{color:var(--accent)}
+.narrbar{position:fixed;top:calc(var(--bar-h) + 4px);left:50%;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:6px;width:max-content;max-width:min(560px,calc(100vw - 16px));padding:4px 8px 4px 4px;border-radius:999px;background:var(--ui);color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 28px var(--shadow);animation:narrin .16s var(--ease)}
+.narrbar[hidden]{display:none}
+.narrbar .btn.icon{width:38px;min-width:38px;min-height:38px;border-radius:50%}
+.narrbar .btn.icon:hover{background:var(--ui2)}
+.nb-mid{display:flex;flex-direction:column;gap:3px;min-width:0;padding:0 4px}
+.nb-text{font-size:13px;line-height:1.25;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;max-width:min(380px,56vw);white-space:normal}
+#nbProg{width:100%;height:6px;accent-color:var(--accent)}
+.narr-gpu{align-items:flex-start;gap:10px}.narr-gpu span{flex:1;font-size:13px;color:var(--ink2)}
+#narrPanel .field{min-height:40px}
+#narrPanel .row>span{flex:0 0 88px}
+#narrPanel .row .btn{flex:1}
+html{--ns-c:var(--ns-l,#e0a000);--nw-c:var(--nw-l,#3b82d6);--ns-a:30%;--nw-a:45%}
+html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ns-c:var(--ns-d,#c58a10);--nw-c:var(--nw-d,#4a7fcf);--ns-a:28%;--nw-a:34%}
+html[data-style=classic][data-theme=forest],html[data-style=classic][data-theme=slate]{--ns-c:var(--ns-l,#e0a000);--nw-c:var(--nw-l,#3b82d6);--ns-a:30%;--nw-a:45%}   /* classic forest/slate have light pages */
+::highlight(narr){background-color:color-mix(in srgb,var(--ns-c) var(--ns-a),transparent);color:inherit;text-decoration:underline;text-decoration-style:dotted;text-decoration-color:var(--nu,var(--accent));text-underline-offset:3px}
+::highlight(narrw){background-color:color-mix(in srgb,var(--nw-c) var(--nw-a),transparent);color:inherit}
+.swatches{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.swatches button{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid transparent;background:var(--sw,transparent);cursor:pointer;font-size:10px;color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line)}
+.swatches button[aria-checked=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ui)}
+.swatches button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.swatches .off{background:var(--ui2)}
+@media (max-width:640px){#btnNarrCfg{width:34px;min-width:34px}.nb-text{max-width:46vw}#nbGet .nb-sz{display:none}}
+@media (prefers-reduced-motion:reduce){.narrbar{animation:none}}
+@keyframes narrin{from{opacity:0;transform:translate(-50%,4px)}}
+#narrPanel .narr-gpu>span{flex:1 1 auto}
+
+.narr-here{position:fixed;z-index:27;width:26px;height:26px;padding:0;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--ui);color:var(--accent);box-shadow:0 2px 8px var(--shadow);cursor:pointer}
+.narr-here[hidden]{display:none}
+.narr-here svg{width:16px;height:16px;fill:currentColor}
+.narr-here:hover,.narr-here:focus-visible{background:var(--ui2)}
+#narrPanel .narr-cache>span:first-child{flex:0 0 88px}
+#narrPanel .narr-cache .btn{flex:0 0 auto}
+@media (pointer:coarse){.narr-here{display:none!important}}
+#narrPanel .narr-eng>span:first-child{flex:0 0 88px}
+#narrPanel .narr-eng .btn{flex:0 0 auto}
+.narrbar #nbGet{white-space:nowrap}

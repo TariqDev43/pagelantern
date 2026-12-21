@@ -1,0 +1,12 @@
+{
+  "cloud": {
+    "enabled": true,
+    "url": "https://example.com/api/reader.php"
+  },
+  "updates": {
+    "enabled": true,
+    "feed": "https://raw.githubusercontent.com/OWNER/REPO/main/",
+    "publicKey": "<base64 of your Ed25519 public key, SPKI/DER form>",
+    "releases": "https://github.com/OWNER/REPO/releases"
+  }
+}

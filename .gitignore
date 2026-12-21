@@ -1,0 +1,11 @@
+node_modules
+dist/
+www/
+*.epub
+!sample/*.epub
+*.pdf
+*.pem
+*.key
+.env
+scripts/private-patterns.local.txt
+.DS_Store

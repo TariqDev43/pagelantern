@@ -1,0 +1,22 @@
+{
+  "name": "pagelantern-desktop",
+  "productName": "Reader",
+  "version": "1.9.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "description": "Pagelantern: an open-book EPUB and PDF reader (desktop app)",
+  "author": "Tariq (https://builtbytariq.com)",
+  "scripts": {
+    "sync": "node sync.mjs",
+    "start": "electron .",
+    "test": "node --test test/config.test.mjs test/updater.test.mjs test/gutenberg.test.mjs test/cloud.test.mjs test/accounts.test.mjs test/dictionary.test.mjs test/libs.test.mjs test/tts.test.mjs test/extlinks.test.mjs test/full.test.mjs test/publish.test.mjs",
+    "smoke": "node test/smoke.mjs",
+    "build": "node sync.mjs && electron-packager . Reader --platform=win32 --arch=x64 --out=dist --overwrite --prune=true --asar --icon=build/icon.ico --ignore=^/test --ignore=^/dist --ignore=^/README.md --ignore=^/out --ignore=^/node_modules/\\.cache --ignore=^/publish.mjs --ignore=^/publish-full.mjs --ignore=^/fullcore.mjs --ignore=^/sync.mjs --ignore=^/build/icon.svg --ignore=^/build/make-icon.mjs --ignore=^/build/icon.png --ignore=^/.git"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "45.5.0",
+    "playwright-core": "*"
+  }
+}

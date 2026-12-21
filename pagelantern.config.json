@@ -1,0 +1,4 @@
+{
+  "cloud": { "enabled": false, "url": "" },
+  "updates": { "enabled": false, "feed": "", "publicKey": "", "releases": "" }
+}

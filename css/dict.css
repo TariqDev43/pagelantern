@@ -1,0 +1,20 @@
+/* Dictionary popover. Uses the app's theme variables, so every theme (Classic paper, Modern, Night...) just works. */
+.dict{position:fixed;z-index:58;width:min(360px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;padding:14px 16px 12px;border-radius:var(--r-md);background:var(--ui);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 32px var(--shadow);animation:popin .16s var(--ease);font-size:15px;line-height:1.45}
+.dict[hidden]{display:none}.dict:focus{outline:none}
+.dict-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.dict-word{font-size:22px;font-weight:600;letter-spacing:-.01em;margin-right:auto;overflow-wrap:anywhere}
+.dsay,.dx{display:inline-grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--ink2);cursor:pointer;font-size:22px;line-height:1;transition:background-color .15s,color .15s}
+.dsay{color:var(--accent)}.dsay:hover,.dx:hover{background:var(--ui2);color:var(--ink)}.dsay:disabled{opacity:.4;cursor:default}
+.dict-ipa{margin:0 0 8px;color:var(--ink2);font-size:15px}
+.dict-msg{margin:6px 0 4px}
+.dict-m{margin:10px 0 0}.dict-pos{display:block;color:var(--accent);font-size:13px;font-weight:600;font-style:normal;text-transform:lowercase;letter-spacing:.02em;margin-bottom:2px}
+.dict ol{margin:0;padding-left:20px}.dict li{margin:4px 0}
+.dict-ex{display:block;margin-top:2px;color:var(--ink2);font-style:italic;font-size:14px;quotes:"\201C" "\201D"}
+.dict-syn{margin:6px 0 0;font-size:14px}
+.dict-foot{display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.dict-foot .btn{flex:0 0 auto}.dsave[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.dict-src{margin:10px 0 0;font-size:12px}
+.dict-list{list-style:none;margin:8px 0 0;padding:0}.dict-list li{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}
+.dword{flex:1;display:flex;flex-direction:column;gap:0;text-align:left;padding:8px 4px;border:0;background:transparent;color:var(--ink);cursor:pointer;font:inherit;min-width:0}
+.dword span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dword:hover b{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.dict{animation:none}}
