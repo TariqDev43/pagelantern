@@ -2,7 +2,8 @@
 :root{
   --ui-font: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --r-sm:8px; --r-md:12px; --r-lg:18px;
-  --bar-h:56px; --bot-h:64px;
+  --sat:env(safe-area-inset-top,0px); --sar:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px);   /* notch, rounded corners, gesture bar: 0 on a desktop */
+  --bar-h:calc(56px + var(--sat)); --bot-h:calc(64px + var(--sab));
   --ease:cubic-bezier(.2,.7,.2,1);
   --book-font:"Literata",Georgia,serif; --fs:19px; --lh:1.6;
   --pg:var(--page);--pg2:var(--page2);--pink:var(--ink);--pink2:var(--ink2);--pacc:var(--accent);
@@ -459,19 +460,138 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
 .no-updates #btnUpdate,.no-updates #updMsg,.no-updates #updPill{display:none!important}
 .noproxy-note{display:none}.no-proxy .noproxy-note{display:block}
 
-/* Phones: ten buttons don't fit one row, so the book tools (bookmark, notes, read aloud, contents) get their own second row */
+/* ===== Safe areas: nothing sits under a notch or the gesture bar (all of these are 0 on a desktop) ===== */
+.bar.top{padding:var(--sat) calc(14px + var(--sar)) 0 calc(14px + var(--sal))}
+.bar.bottom{padding-bottom:var(--sab)}
+.stage{left:var(--sal);right:var(--sar)}
+.library{padding-left:calc(24px + var(--sal));padding-right:calc(24px + var(--sar));padding-bottom:calc(56px + var(--sab))}
+.panel{padding-bottom:calc(28px + var(--sab))}
+.panel.left{padding-left:var(--sal)}.panel.right{padding-right:var(--sar)}
+.panel-head{padding-top:calc(10px + var(--sat))}
+.tabs{top:calc(57px + var(--sat))}
+.toast{bottom:calc(76px + var(--sab))}
+
+/* ===== Phones (v1.9.1), upright or sideways. js/app.js (phoneMq) uses the same query for the page size. ===== */
+@media (max-width:560px),(max-height:500px){
+  /* reading page: slim cover and corners, so the words get the width */
+  html[data-style=classic] .stage .book{margin-top:0}
+  html[data-style=classic] .book>.cover{inset:-10px;border-radius:9px;box-shadow:0 8px 14px -6px var(--shadow),0 2px 0 rgba(255,255,255,.08) inset,inset 0 0 14px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.35)}
+  html[data-style=classic] .book>.cover::after{inset:3px;border-radius:6px}
+  html[data-style=classic] .cap{width:28px;height:28px}
+  .cap.tl{left:-11px;top:-11px}.cap.tr{right:-11px;top:-11px}.cap.bl{left:-11px;bottom:-11px}.cap.br{right:-11px;bottom:-11px}
+  html[data-style=classic] .stack{--sl:calc(var(--bl,4px)*.35);--sr:calc(var(--br,4px)*.35)}
+  .st-l,.st-r{bottom:-3px}.st-b{height:3px}
+  html[data-style=classic] .curl,html[data-style=classic] .curl:hover{width:40px;height:40px}
+  .run{top:max(3px,calc(var(--hdr) - 24px));letter-spacing:.06em}
+  .pn{bottom:max(2px,calc(var(--ftr) - 27px))}
+  .edge{width:calc(var(--em) + 10px)}.edge-l{left:-10px}.edge-r{right:-10px}.edge::after{display:none}
+  .ribbon{width:24px;height:42px}
+  /* a narrow column has too few words to stretch: ragged right, and only long words may break */
+  .flow{text-align:left;hyphenate-limit-chars:8 4 3}
+  .flow p{text-wrap:wrap}
+  .flow blockquote{margin-left:1em;margin-right:0}
+  .flow h1{font-size:1.45em}.flow h2{font-size:1.3em}.flow h3{font-size:1.15em}
+  .flow h1,.flow h2,.flow h3{margin:1.1em 0 .6em;hyphens:auto;hyphenate-limit-chars:12 5 4}
+  .flow>h1:first-child,.flow>h2:first-child,.flow>section>h1:first-child,.flow>section>h2:first-child,.flow>header:first-child h1{margin-top:.7em}
+
+  /* touch sizes */
+  .btn.small,.seg button,.goto input,.gbchip,.gb-src .gbchip,.search,.ntools select,.field,.pbtn{min-height:44px}
+  .btn.icon{min-width:44px;min-height:44px}
+  .toc button{min-height:44px;padding-top:11px;padding-bottom:11px;overflow-wrap:anywhere}
+  .dot,.pop-dots.mini .dot{width:40px;height:40px}
+  .chip-x{width:40px;height:40px;right:0;top:0}.chip{padding-right:42px}
+  .bk .del{width:40px;height:40px;left:2px;top:2px;opacity:.9}
+  .chk{min-height:44px}.lcov b{-webkit-line-clamp:4}
+  .pop{max-width:calc(100vw - 16px - var(--sal) - var(--sar));flex-wrap:wrap;justify-content:center;gap:2px 4px}
+  .pop .pop-dots{gap:10px}
+  input[type=range]{height:32px}
+  .nrow{flex-wrap:wrap}.nrow .btn.primary{flex:1 1 100%}.nrow .btn{white-space:nowrap}.nrow .pop-dots{flex:1 1 100%;justify-content:flex-start;gap:12px}
+
+  /* library */
+  .library{padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar));padding-top:calc(var(--bar-h) + 12px)}
+  #library .lib-inner{padding:0}
+  .bar.top{transition:opacity .35s var(--ease),transform .35s var(--ease),background-color .2s}
+  body.view-library.scrolled .bar.top{background:var(--desk);box-shadow:0 1px 0 var(--line)}
+  #library .hero{margin:4px 0 28px}
+  .ht{font-size:32px}.ht.long{font-size:26px}
+  .hero-side .au{font-size:20px;margin:4px 0 16px}
+  .hprog{flex-wrap:wrap;gap:8px;margin-bottom:18px}.pbar{flex:1 1 100%}
+  .hero-side .acts .lbtn{flex:1 1 auto;padding:0 14px;white-space:nowrap}
+  .hpages{height:208px}
+  .hopen.welcome .hpages{height:auto}.hopen.welcome .hpg p{display:block}
+  .hpg,.hpg.r{padding:12px 12px 24px;font-size:14px;line-height:1.4}
+  .hpg.r{padding-left:16px}
+  .hpg p{display:block}
+  .hpg:not(.r):not(.tp) p::first-letter{font-size:40px;line-height:.84;padding:2px 5px 0 0}
+  .hpg h3{font-size:11px;line-height:1.25;letter-spacing:.06em;white-space:normal;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:6px}
+  .hpg .tpt{font-size:19px;overflow-wrap:anywhere}
+  .sech{margin-left:0;margin-right:0}
+  .sech small{display:block;margin:2px 0 0}
+  #library .hintrow{margin:8px 0 14px}
+  #shelf{--bw:120px;--bgap:16px;--side:18px}
+  .case{padding:0 10px}
+  .case .back{padding:18px 10px 0;gap:var(--bgap)}
+  .plank{margin:0 -10px;height:64px}
+  .add{width:var(--bw);margin:0}
+  .plate{top:calc(100% + 7px);min-width:0;max-width:116px;padding:3px 7px;font-size:12px}
+  .plate b{max-width:102px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  .case.borrow .back{padding:16px 5px 0;gap:4px;overflow:hidden}
+  .sp1{flex:1 1 0;min-width:40px;max-width:64px}
+  .credit{margin:32px 0 12px}
+
+  /* Discover, notes */
+  .lib-head h1{font-size:28px}.lib-head p{margin-bottom:16px}
+  .shelf{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:24px 16px}
+  .gb-dlg{padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal))}
+  .gb-card{padding:18px;max-height:100%}
+  .gb-sum{max-height:none;overflow:visible}
+  .gb-meta h2{overflow-wrap:anywhere;padding-right:40px}
+}
+
+/* Phone upright: the title and the page settings on top, the book tools (bookmark, notes, read aloud, contents, light) in a second row */
 @media (max-width:560px){
-  body.view-reader{--bar-h:100px}
-  body.view-reader .bar.top{flex-wrap:wrap;align-content:center;justify-content:space-evenly;row-gap:4px;background:linear-gradient(var(--desk) 85%,transparent)}
+  :root{--bot-h:calc(52px + var(--sab))}
+  .bar.top{padding-left:calc(6px + var(--sal));padding-right:calc(6px + var(--sar))}
+  .bar.bottom{padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar));gap:0;padding-bottom:calc(5px + var(--sab))}
+  .prog input[type=range]{height:26px;display:block}
+  .sech:not(.sech2){display:block}
+  .lib-actions{display:grid;grid-template-columns:1fr 1fr;margin-top:10px}
+  #btnDiscover{grid-column:1/-1}
+  body.view-reader{--bar-h:calc(92px + var(--sat))}
+  body.view-reader .bar.top{flex-wrap:wrap;align-content:center;justify-content:space-evenly;gap:0 2px;background:linear-gradient(var(--desk) 85%,transparent)}
   body.view-reader .bar.top::after{content:"";order:1;flex-basis:100%;height:0}
-  body.view-reader .bar.top .only-book{order:2}
-  body.view-reader .bar.top .book-title{max-width:none;flex:0 1 auto;min-width:0;width:0;flex-grow:1}
-  body.view-reader .bar.top .spacer{display:none}
+  body.view-reader .bar.top .brand,body.view-reader .bar.top .spacer{display:none}
+  body.view-reader .bar.top .only-book,body.view-reader .bar.top #btnTheme{order:2}
+  body.view-reader .bar.top #btnMode{order:0}
   body.view-reader .bar.top .btn{min-height:44px;min-width:44px}
-  body.view-reader .bar.top #btnNarrCfg{width:44px;min-width:44px}
+  body.view-reader .bar.top .book-title{max-width:none;flex:1 1 0;min-width:0;margin:0 4px;line-height:1.25;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
   .btn.ghost #btnModeLabel{display:inline}
   body.view-reader .bar.top #btnMode{padding:0 8px}
   /* an update notice gets its own row while it shows, so its size and Download stay readable */
-  body.view-reader:has(#updPill:not([hidden])){--bar-h:148px}
+  body.view-reader:has(#updPill:not([hidden])){--bar-h:calc(136px + var(--sat))}
   body.view-reader .bar.top .updpill{order:3;flex:1 1 100%;justify-content:center;min-height:40px;margin:0}
+}
+@media (max-width:359px){
+  #shelf{--bw:112px;--bgap:12px}
+  .bk.shelfcard,.bk .cardmain,.bk .cover{width:var(--bw)}.bk .cardmain,.bk .cover,.add{height:168px}
+  .sp1:nth-child(n+7){display:none}
+  body.view-reader .bar.top .btn,body.view-reader .bar.top .btn.icon{min-width:40px}
+}
+
+/* Phone sideways: every line of height goes to the book */
+@media (max-height:500px) and (min-width:561px){
+  :root{--bar-h:calc(44px + var(--sat));--bot-h:calc(34px + var(--sab))}
+  .bar.top{padding-left:calc(10px + var(--sal));padding-right:calc(10px + var(--sar));background:var(--desk)}
+  body.view-reader .bar.top .brand{display:none}
+  .btn.ghost #btnModeLabel{display:inline}
+  .book-title{max-width:none;flex:1 1 0;min-width:0;margin-left:4px}
+  body.view-reader .spacer{display:none}
+  .bar.bottom{flex-direction:row;align-items:center;gap:14px;padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar));background:var(--desk)}
+  .prog{flex:1;order:2;display:flex}.prog-text{display:contents}#progLeft{order:1}#progRight{order:3}
+  .run{font-size:11px}
+  .toast{bottom:calc(44px + var(--sab))}
+  #library .hero{grid-template-columns:1fr 1fr;gap:24px}
+  .hpages{height:200px}
+  .hopen.welcome .hpages{min-height:180px}
+  .gb-body{flex-direction:row}
 }

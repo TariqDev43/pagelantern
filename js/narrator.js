@@ -1,9 +1,9 @@
 // Narrator (read aloud). Natural voice = Kokoro-82M in a worker (js/tts-worker.js); fallback = the device's own voices (speechSynthesis).
 // Read-ahead (v1.7.1): the voice engine works ahead of the playhead (about a minute of audio), clips are cached on the device and played back to back.
 // The page highlights the sentence, turns pages and remembers the last sentence read for each book.
-import { splitSentences, blankRanges, speakable } from './narrator-split.js';
-import { classifyNode, wordTokens, alignWords, wordTimings, wordAt, silenceBounds } from './narrator-text.js';
-import { cacheKey, buildClips, RtfMeter, rtfLabel, planNext, startDecision, nextStart, timeStretch, findResume, resumeLabel, resumeRecord, pickStart, TARGET_SEC } from './narrator-queue.js';
+import { splitSentences, blankRanges, speakable, assemble, pauseKinds } from './narrator-split.js';
+import { classifyNode, wordTokens, alignWords, wordTimings, wordAt, trimSilence, shortenPauses } from './narrator-text.js';
+import { cacheKey, buildClips, RtfMeter, rtfLabel, planNext, startDecision, nextStart, timeStretch, findResume, resumeLabel, resumeRecord, pickStart, pauseSec, firstLimit, TARGET_SEC } from './narrator-queue.js';
 import { getClip, putClip, hasClip, cacheInfo, clearCache, getResume, putResume } from './voice-cache.js';
 
 const KEY = 'reader.narr';
@@ -44,32 +44,59 @@ class KokoroEngine {
   dispose() { try { this.w?.terminate(); } catch {} this.w = null; this.ready = null; for (const p of this.wait.values()) p.no(new Error('stopped')); this.wait.clear(); this.files = {}; }
 }
 
+/**
+ * The page text as a flat list of events for `assemble` (narrator-split.js): text nodes (with whether they are read) and <br>.
+ * A "block" is a paragraph, heading, list item or table cell, or any element the page shows as a block (not floated: a drop cap is part of its word).
+ */
+export function collectEvents(flow, readNotes) {
+  const events = [], kinds = new Map(), isB = new Map(), ids = new Map();
+  const kindOf = (e) => { if (kinds.has(e)) return kinds.get(e); const t = e.tagName.toLowerCase(), k = classifyNode({ tag: t, cls: e.getAttribute('class') || '', epubType: e.getAttribute('epub:type') || '', role: e.getAttribute('role') || '', href: e.getAttribute('href') || '', text: t === 'a' || t === 'sup' ? e.textContent : '' }); kinds.set(e, k); return k; };
+  const unspoken = (el) => { for (let e = el; e && e !== flow; e = e.parentElement) { const k = kindOf(e); if (k === 'marker' || k === 'pagenum' || (k === 'footnote' && !readNotes) || /^(script|style|nav)$/i.test(e.tagName)) return true; } return false; };
+  const blocky = (e) => {
+    let v = isB.get(e); if (v !== undefined) return v;
+    const cs = getComputedStyle(e), floated = cs.float !== 'none' || cs.position === 'absolute' || cs.position === 'fixed';
+    v = e.matches(BLOCK) ? !(floated && /^(div|section)$/i.test(e.tagName)) : !floated && /^(block|flex|grid|list-item|table|flow-root)/.test(cs.display);
+    isB.set(e, v); return v;
+  };
+  const blockOf = (el) => { for (let e = el; e && e !== flow; e = e.parentElement) if (blocky(e)) return e; return null; };
+  const idOf = (b) => { if (!b) return 0; let i = ids.get(b); if (!i) ids.set(b, i = ids.size + 1); return i; };
+  const kindOfBlock = (b) => { if (!b) return 'p'; const t = b.tagName.toLowerCase(); return /^h[1-6]$/.test(t) || b.getAttribute('role') === 'heading' || /\b(title|subtitle|bridgehead)\b/.test(b.getAttribute('epub:type') || '') ? 'h' : t === 'li' ? 'li' : 'p'; };
+  const w = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (n) => (n.nodeType === 3 || n.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+  let n;
+  while ((n = w.nextNode())) {
+    const pe = n.nodeType === 3 ? n.parentElement : n.parentElement, b = pe ? blockOf(pe) : null;
+    if (n.nodeType === 1) { events.push({ t: 'br', block: idOf(b) }); continue; }
+    events.push({ t: 'text', data: n.data, spoken: !(pe && unspoken(pe)), block: idOf(b), kind: kindOfBlock(b), node: n });
+  }
+  return events;
+}
+
 /* ---- audio output: clips are scheduled back to back on the Web Audio clock (start times, not "ended" events), so there is no gap between them ---- */
 class Player {
   constructor() { this.ctx = null; this.reset(); this.timer = 0; this.paused = false; }
   reset() {
     for (const it of this.items || []) { try { it.src.onended = null; it.src.stop(); } catch {} }
-    this.items = []; this.pending = []; this.armed = false; this.endTime = 0; this.finished = false; this.gapSec = 0; this.gaps = 0; this.onFrame = null; this.onStart = null; this.onDrain = null; this.announced = 0;
+    this.items = []; this.pending = []; this.armed = false; this.endTime = 0; this.nextAt = 0; this.finished = false; this.gapSec = 0; this.gaps = 0; this.onFrame = null; this.onStart = null; this.onDrain = null; this.announced = 0;
   }
   ensure() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended' && !this.paused) this.ctx.resume(); return this.ctx; }
   /** seconds of audio made but not yet played */
-  bufferedSec() { const t = this.ctx ? this.ctx.currentTime : 0; return this.armed ? Math.max(0, this.endTime - t) + this.pending.reduce((a, x) => a + x.dur, 0) : this.pending.reduce((a, x) => a + x.dur, 0); }
-  enqueue(clip, samples, sr, rate, words) {
+  bufferedSec() { const t = this.ctx ? this.ctx.currentTime : 0; return this.armed ? Math.max(0, this.nextAt - t) + this.pending.reduce((a, x) => a + x.dur + x.gap, 0) : this.pending.reduce((a, x) => a + x.dur + x.gap, 0); }
+  enqueue(clip, samples, sr, rate, words, gap = 0) {
     const ctx = this.ensure(), x = timeStretch(samples, sr, rate), buf = ctx.createBuffer(1, x.length, sr); buf.copyToChannel(x, 0);
-    const it = { clip, dur: buf.duration, buf, start: 0, src: null, said: false, words, w: -2 };
+    const it = { clip, dur: buf.duration, gap, buf, start: 0, src: null, said: false, words, w: -2 };
     if (this.armed) this.schedule(it); else this.pending.push(it);
   }
   schedule(it) {
     const ctx = this.ctx, src = ctx.createBufferSource(); src.buffer = it.buf; src.connect(ctx.destination);
-    const at = nextStart(ctx.currentTime, this.endTime); if (this.items.length && at - this.endTime > 0.03) { this.gapSec += at - this.endTime; this.gaps++; }
-    it.start = at; it.src = src; this.endTime = at + it.dur; this.items.push(it); src.start(at);
+    const at = nextStart(ctx.currentTime, this.nextAt); if (this.items.length && at - this.nextAt > 0.03) { this.gapSec += at - this.nextAt; this.gaps++; }   // only a dry buffer counts as a gap: the chosen pauses are in nextAt
+    it.start = at; it.src = src; this.endTime = at + it.dur; this.nextAt = this.endTime + it.gap; this.items.push(it); src.start(at);
   }
   go() { if (this.armed) return; this.armed = true; const p = this.pending; this.pending = []; for (const it of p) this.schedule(it); this.run(); }
-  run() { if (!this.timer) this.timer = setInterval(() => this.tick(), 60); }
+  run() { if (!this.timer) this.timer = setInterval(() => this.tick(), 20); }
   end() { this.finished = true; }   // no more clips are coming
   tick() {
-    const ctx = this.ctx; if (!ctx || !this.armed) return; const now = ctx.currentTime;
-    while (this.announced < this.items.length && this.items[this.announced].start <= now) { const it = this.items[this.announced++]; it.said = true; this.onStart?.(it.clip); }
+    const ctx = this.ctx; if (!ctx || !this.armed) return; const now = ctx.currentTime - (ctx.outputLatency || 0);   // what is coming out of the speakers now, not what is being handed to them
+    while (this.announced < this.items.length && this.items[this.announced].start <= now) { const it = this.items[this.announced++]; it.said = true; this.onStart?.(it.clip, it); }
     if (this.onFrame && this.announced) { const cur = this.items[this.announced - 1]; if (now < cur.start + cur.dur) this.onFrame(cur, Math.max(0, (now - cur.start) / cur.dur)); }
     if (this.finished && this.announced >= this.items.length && this.items.length && now >= this.endTime) { const f = this.onDrain; this.onDrain = null; f?.('end'); }
   }
@@ -89,6 +116,7 @@ export function initNarrator(host) {
   const kokoro = new KokoroEngine((files) => showProgress(files)), player = new Player(), meter = new RtfMeter();
   const st = { active: false, paused: false, loading: false, gen: 0, sents: [], idx: 0, text: '', nodes: [], expect: null, selfNav: false, sleepAt: 0, err: null, resumeRec: null, resumeBook: null, resumeShown: false, resumeIdx: -1, gate: null };
   const isKokoro = () => host.natural !== false && S.voice.startsWith('k:');
+  const rtfNow = () => (meter.rtf != null ? meter.rtf : S.rtf != null ? S.rtf : null);   // measured this session, else the last measurement on this device
   const noVoice = () => { if (host.natural === false && !sysVoices().length) { host.toast('No voice available in this static copy. Natural voices need the local server (node serve.mjs); system voices depend on your device.'); return true; } return false; };
   const supportsHL = !!(window.CSS && CSS.highlights && window.Highlight);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,19 +181,11 @@ export function initNarrator(host) {
 
   /* ---- text model of the open chapter ---- */
   function buildModel() {
-    const flow = host.flow; const nodes = []; let text = '', prev = null; const breaks = [], skips = [], kinds = new Map();
-    const kindOf = (e) => { if (kinds.has(e)) return kinds.get(e); const t = e.tagName.toLowerCase(), k = classifyNode({ tag: t, cls: e.getAttribute('class') || '', epubType: e.getAttribute('epub:type') || '', role: e.getAttribute('role') || '', href: e.getAttribute('href') || '', text: t === 'a' || t === 'sup' ? e.textContent : '' }); kinds.set(e, k); return k; };
-    const unspoken = (el) => { for (let e = el; e && e !== flow; e = e.parentElement) { const k = kindOf(e); if (k === 'marker' || k === 'pagenum' || (k === 'footnote' && !S.fn) || /^(script|style|nav)$/i.test(e.tagName)) return true; } return false; };
-    const w = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT); let n;
-    while ((n = w.nextNode())) {
-      const pe = n.parentElement, blk = pe && pe.closest(BLOCK);
-      if (blk !== prev) { breaks.push(text.length); prev = blk; }
-      if (pe && unspoken(pe)) skips.push([text.length, text.length + n.data.length]);
-      nodes.push({ n, s: text.length, e: text.length + n.data.length }); text += n.data;
-    }
-    st.nodes = nodes; st.text = text;
-    const spoken = st.spoken = blankRanges(text, skips);   // once: same length as the page text, footnote numbers blanked
-    st.sents = splitSentences(spoken, breaks).map((x) => ({ ...x, say: speakable(spoken.slice(x.s, x.e)) })).filter((x) => /[A-Za-z\u00C0-\u024F]/.test(x.say));
+    const evs = collectEvents(host.flow, S.fn), a = assemble(evs);
+    st.nodes = a.nodes.map((x) => ({ n: evs[x.ei].node, s: x.s, e: x.e })); st.text = a.text;
+    const spoken = st.spoken = blankRanges(a.text, a.skips);   // once: same length as the page text, footnote numbers blanked
+    st.sents = splitSentences(spoken, a.breaks).map((x) => ({ ...x, say: speakable(spoken.slice(x.s, x.e)) })).filter((x) => /[A-Za-z\u00C0-\u024F]/.test(x.say));
+    pauseKinds(st.sents, a.marks, spoken);
   }
   const nodeAt = (off) => { let lo = 0, hi = st.nodes.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (st.nodes[m].s <= off) lo = m; else hi = m - 1; } return st.nodes[lo]; };
   const freshNodes = () => { if (st.nodes.length && (!st.nodes[0].n.isConnected || !st.nodes[st.nodes.length - 1].n.isConnected)) { const keep = st.sents; buildModel(); st.sents = keep; } };
@@ -205,12 +225,19 @@ export function initNarrator(host) {
   function clipWords(c, a) {
     if (!wordsOn()) return null; const x = st.sents[c.i]; if (!x || !st.spoken) return null;
     if (!x.map) x.map = alignWords(wordTokens(st.spoken.slice(x.s, x.e)), wordTokens(x.say));
-    const raw = a.samples.length / a.sr, sil = silenceBounds(a.samples, a.sr);
-    return { timings: wordTimings(c.text, raw, sil.lead, sil.trail), raw, map: x.map, base: c.base || 0, s: x.s };
+    const raw = a.samples.length / a.sr;   // a.samples is already trimmed of silence
+    return { timings: wordTimings(c.text, raw, 0, 0), raw, map: x.map, base: c.base || 0, s: x.s };
   }
-  function frame(it, f) {   // called ~16 times a second: move the word highlight to the word being spoken (speed-proof: f is a fraction of the clip)
-    const w = it.words; if (!w || it.clip.i !== st.idx) return; const j = wordAt(w.timings, w.raw, f); if (j === it.w) return; it.w = j;
+  /** turn the page when the voice has reached text that sits on the next page (a sentence can run across a page turn) */
+  function follow(off) { const sp = spreadAt(off); if (sp !== host.pos().s) { st.selfNav = true; try { host.showSpread(sp, sp > host.pos().s ? 1 : -1); } finally { st.selfNav = false; } st.expect = host.pos(); } }
+  function frame(it, f) {   // called ~50 times a second: move the word highlight to the word being spoken (speed-proof: f is a fraction of the clip)
+    const c = it.clip; if (c.i !== st.idx) return; const x = st.sents[c.i]; if (!x) return;
+    if (x.cross === undefined) x.cross = spreadAt(x.s) !== spreadAt(Math.max(x.s, x.e - 1));
+    const w = it.words;
+    if (!w) { const q = Math.floor(f * 12); if (x.cross && q !== it.q) { it.q = q; follow(x.s + Math.floor(((c.cb + f * c.text.length) / Math.max(1, c.tot)) * (x.e - x.s - 1))); } return; }
+    const j = wordAt(w.timings, w.raw, f); if (j === it.w) return; it.w = j;
     const tok = j >= 0 ? w.map[w.base + j] : null; markWord(tok ? rangeOf(w.s + tok.s, w.s + tok.e) : null);
+    if (tok && x.cross) follow(w.s + tok.s);
   }
 
   /* ---- resume point (last sentence read, saved per book on this device) ---- */
@@ -241,7 +268,8 @@ export function initNarrator(host) {
   /** "Natural voices are not installed": the engine is an optional download, so nothing is fetched until the user presses Download. */
   async function needEngine() {
     const mb = (await kokoro.cached(S.gpu)) ? ENGINE_MB : (S.gpu ? SIZE_MB.gpu : SIZE_MB.wasm);
-    fail('Natural voices are not installed. Download them once (' + mb + ' MB)' + (sysVoices().length ? ' or read with a system voice.' : ' to read aloud.'));
+    const phone = matchMedia('(max-width:560px),(max-height:500px)').matches;   // the phone bar has room for two short lines
+    fail(phone ? `Natural voices are not installed (${mb} MB, one time).` : 'Natural voices are not installed. Download them once (' + mb + ' MB)' + (sysVoices().length ? ' or read with a system voice.' : ' to read aloud.'));
     nbGet.textContent = 'Download'; const sz = document.createElement('span'); sz.className = 'nb-sz'; sz.textContent = ' · ' + mb + ' MB'; nbGet.append(sz); nbGet.hidden = false;   // the size also sits in the sentence, so phones show just "Download" nbSys.hidden = !sysVoices().length; setIcons();
   }
   async function ensureEngine(gen) {
@@ -266,6 +294,8 @@ export function initNarrator(host) {
       const r = await sysPlay(here.say);
       if (gen !== st.gen) return 'stopped';
       if (r === 'error') throw new Error('The system voice stopped working');
+      const pz = here.after === 'sentence' ? 0 : pauseSec(here.after, S.speed) - 0.25 / S.speed;   // system voices already leave a short pause after a sentence
+      if (pz > 0.05) { await sleep(pz * 1000); if (gen !== st.gen) return 'stopped'; }
       i++;
       if (st.sleepAt && Date.now() >= st.sleepAt) { stop('Sleep timer: stopped reading.'); return 'stopped'; }
     }
@@ -285,7 +315,7 @@ export function initNarrator(host) {
     const p = (async () => {
       const hit = await getClip(key); if (hit) return { ...hit, cached: true };
       const t0 = performance.now(), a = await kokoro.synth(text, S.voice.slice(2), 1), ms = performance.now() - t0;
-      const sec = a.samples.length / a.sr; meter.add(sec, ms); log(`made ${sec.toFixed(1)} s of audio in ${(ms / 1000).toFixed(1)} s (${(sec / (ms / 1000)).toFixed(2)}x) · ${text.length} chars`); showDiag();
+      const sec = a.samples.length / a.sr; meter.add(sec, ms); if (meter.rtf != null && (S.rtf == null || Math.abs(meter.rtf - S.rtf) / S.rtf > 0.15)) { S.rtf = +meter.rtf.toFixed(2); save(); } log(`made ${sec.toFixed(1)} s of audio in ${(ms / 1000).toFixed(1)} s (${(sec / (ms / 1000)).toFixed(2)}x) · ${text.length} chars`); showDiag();
       putClip(key, a.samples, a.sr); return { samples: a.samples, sr: a.sr, cached: false };
     })();
     inflight.set(key, p); const done = () => inflight.delete(key); p.then(done, done); return p;
@@ -306,11 +336,12 @@ export function initNarrator(host) {
       if (plan === 'wait') { await sleep(250); continue; }
       const c = clips[next], a = await clipAudio(c.text);
       if (gen !== st.gen) return;
-      player.enqueue(c, a.samples, a.sr, S.speed, clipWords(c, a)); next++; if (st.gate) st.gate.nextSec = clips[next] ? clips[next].text.length * 0.07 : 0; gateCheck(); await sleep(0);   // let the page breathe between clips
+      const t = { samples: shortenPauses(trimSilence(a.samples, a.sr), a.sr), sr: a.sr };   // the engine's own lead/trail silence goes: the pauses are the chosen ones
+      player.enqueue(c, t.samples, t.sr, S.speed, clipWords(c, t), pauseSec(c.gap, S.speed)); next++; if (st.gate) st.gate.nextSec = clips[next] ? clips[next].text.length * 0.07 : 0; gateCheck(); await sleep(0);   // let the page breathe between clips
     }
   }
   async function playChapterKokoro(gen, i) {
-    const clips = buildClips(st.sents, i, true); if (!clips.length) return 'end';
+    const clips = buildClips(st.sents, i, { firstMax: firstLimit(rtfNow()) }); if (!clips.length) return 'end';
     player.reset(); st.gate = { t0: performance.now(), started: false, forced: false, timer: setInterval(() => gateCheck(), 1000) };
     say('Preparing the voice…'); let lastSaid = -1;
     const end = new Promise((ok) => { player.onDrain = ok; });
@@ -414,7 +445,7 @@ export function initNarrator(host) {
       if (!(await kokoro.cached(S.gpu)) || !(await kokoro.installed())) return;
       if (my !== idleGen) return; buildModel(); if (!kokoro.w || !kokoro.ready) { await kokoro.start(S.gpu); } else await kokoro.ready;
       if (my !== idleGen || st.active) return; buildModel();
-      const clips = buildClips(st.sents, idxAt(pageTopOffset()), true); let sec = 0;
+      const clips = buildClips(st.sents, idxAt(pageTopOffset()), { firstMax: firstLimit(rtfNow()) }); let sec = 0;
       for (const c of clips) {
         if (my !== idleGen || st.active || st.loading) return; while (document.hidden && my === idleGen) await sleep(1000);
         if (sec >= 90) break;
@@ -427,10 +458,11 @@ export function initNarrator(host) {
   }
 
   /* ---- hooks the app calls ---- */
-  function pageChanged() {
+  function pageChanged(sameText) {   // sameText: the page was laid out again (phone turned, text size), nobody turned a page
     if (st.loading) return;
     if (!st.active) { st.resumeDismissed = false; clearTimeout(preT); idleGen++; refreshResume(); schedulePremake(); return; }
     if (st.selfNav) return;
+    if (sameText) { st.expect = host.pos(); const x = st.sents[st.idx]; if (x) { mark(st.idx); follow(x.s); } return; }   // keep talking, and put the highlight back on the new page
     const p = host.pos(); if (st.expect && p.c === st.expect.c && p.s === st.expect.s) return;
     st.expect = p; restartHere();
   }
@@ -447,7 +479,7 @@ export function initNarrator(host) {
   speedO.addEventListener('input', () => { S.speed = parseFloat(speedO.value); $('#narrSpeedO').textContent = S.speed.toFixed(2) + '×'; save(); });
   speedO.addEventListener('change', () => { if (st.active) restartHere(st.sents[st.idx]?.s); });   // clips are cached at 1.0 and stretched when played, so a speed change never remakes audio
   $('#narrSleep').addEventListener('change', (e) => { S.sleep = e.target.value; save(); setSleep(); });
-  $('#narrGpu').addEventListener('change', (e) => { S.gpu = e.target.checked; save(); kokoro.dispose(); meter.rows = []; });
+  $('#narrGpu').addEventListener('change', (e) => { S.gpu = e.target.checked; S.rtf = null; save(); kokoro.dispose(); meter.rows = []; });
   $('#narrCacheClear')?.addEventListener('click', async () => { await clearCache(); inflight.clear(); await showCacheInfo(); host.toast('Voice cache cleared.'); });
   $('#narrTest').addEventListener('click', async () => {
     if (st.active) { host.toast('Stop reading first, then try a voice.'); return; }

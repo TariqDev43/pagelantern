@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { classifyNode, isSpoken, wordTokens, alignWords, wordTimings, wordAt, silenceBounds } from '../js/narrator-text.js';
+import { classifyNode, isSpoken, wordTokens, alignWords, wordTimings, wordAt, silenceBounds, trimSilence, shortenPauses } from '../js/narrator-text.js';
 
 test('the Gutenberg footnote paragraph is read; its "[1]" link is dropped', () => {
   assert.equal(classifyNode({ tag: 'p', cls: 'footnote' }), 'footnote');
@@ -47,4 +47,20 @@ test('word at a point in the clip (works for any speed: it is a fraction of the 
 test('silence at the ends of a clip is found', () => {
   const sr = 1000, x = new Float32Array(1000); for (let i = 200; i < 800; i++) x[i] = Math.sin(i) * 0.5;
   const b = silenceBounds(x, sr); assert.ok(Math.abs(b.lead - 0.2) < 0.03); assert.ok(Math.abs(b.trail - 0.2) < 0.03);
+});
+test('trimSilence: cuts the clip own lead/trail silence, keeps a small pad, fades the ends, leaves a silent or tight clip alone', () => {
+  const sr = 24000, x = new Float32Array(sr * 2); for (let i = Math.round(0.3 * sr); i < Math.round(1.5 * sr); i++) x[i] = 0.5 * Math.sin(i * 0.2);   // 0.3 s lead, 0.5 s trail
+  const y = trimSilence(x, sr); const b = silenceBounds(y, sr);
+  assert.ok(Math.abs(y.length / sr - (1.2 + 0.012 + 0.03)) < 0.01, 'len ' + y.length / sr); assert.ok(b.lead <= 0.02 && b.trail <= 0.04, JSON.stringify(b));
+  assert.ok(Math.abs(y[0]) < 1e-6 && Math.abs(y[y.length - 1]) < 1e-6);
+  const silent = new Float32Array(1000); assert.equal(trimSilence(silent, sr), silent);
+  const tight = new Float32Array(2400).map((_, i) => 0.4 * Math.sin(i * 0.2)); assert.equal(trimSilence(tight, sr), tight);
+});
+test('shortenPauses: a 0.6 s pause inside a clip becomes 0.3 s, speech samples are untouched, short pauses stay', () => {
+  const sr = 24000, tone = (n, o = 0) => new Float32Array(n).map((_, i) => 0.5 * Math.sin((i + o) * 0.2));
+  const a = tone(sr), gap = new Float32Array(Math.round(0.6 * sr)), b = tone(sr, 7), x = new Float32Array(a.length + gap.length + b.length); x.set(a); x.set(gap, a.length); x.set(b, a.length + gap.length);
+  const y = shortenPauses(x, sr); assert.ok(Math.abs((x.length - y.length) / sr - 0.3) < 0.02, String((x.length - y.length) / sr));
+  assert.deepEqual([...y.slice(0, a.length)], [...a]); assert.deepEqual([...y.slice(y.length - b.length)], [...b]);
+  const shortGap = new Float32Array(Math.round(0.3 * sr)), z = new Float32Array(a.length + shortGap.length + b.length); z.set(a); z.set(b, a.length + shortGap.length); assert.equal(shortenPauses(z, sr), z);
+  assert.equal(shortenPauses(new Float32Array(500), sr).length, 500);
 });

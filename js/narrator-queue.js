@@ -1,5 +1,6 @@
 // Narrator read-ahead logic (v1.7.1). Pure functions, tested in node (test/narrator-queue.test.mjs). No DOM, no audio, no network.
 import { wordTokens } from './narrator-text.js';
+import { speechParts, firstClauseCut, unfinished, MAX_PHONEMES } from './narrator-split.js';
 
 /* ---- small stable hash (cyrb53) for cache keys ---- */
 export function hash(str) {
@@ -35,24 +36,30 @@ export class LruIndex {
   load(rows) { this.clear(); for (const [k, bytes, t] of rows) { this.map.set(k, { bytes, t }); this.total += bytes; this.tick = Math.max(this.tick, t); } }
 }
 
-/* ---- first short chunk, so the first sound comes fast ---- */
-export const FIRST_MAX = 60;
-/** Splits text into [first, rest] when it is longer than max: at the last comma/semicolon/colon/dash that fits, else the last space. Short text or no good cut: [text]. */
-export function firstChunk(text, max = FIRST_MAX) {
-  if (text.length <= max) return [text];
-  const seg = text.slice(0, max + 1);
-  let cut = Math.max(seg.lastIndexOf(', '), seg.lastIndexOf('; '), seg.lastIndexOf(': '), seg.lastIndexOf(' \u2014 '), seg.lastIndexOf('\u2014 '));
-  let at = cut >= 12 ? cut + 1 : -1;   // keep the punctuation with the first part
-  if (at < 0) { cut = seg.lastIndexOf(' '); at = cut >= 20 ? cut : -1; }
-  if (at < 0 || text.length - at < 15) return [text];
-  return [text.slice(0, at).trim(), text.slice(at).trim()];
+/* ---- what the voice is given: whole sentences ---- */
+/** Pauses between clips, in seconds at reading speed 1 (they shrink and grow with the speed). Each clip is trimmed of its own silence first, so these are the only pauses. */
+export const PAUSE = { piece: 0.07, line: 0.3, sentence: 0.6, para: 0.95, heading: 1.2 };   // the voice's own comma pause is 0.35 to 0.5 s, so a sentence end must be clearly longer
+export const pauseSec = (kind, speed = 1) => (PAUSE[kind] ?? PAUSE.sentence) / Math.min(3, Math.max(0.5, speed || 1));
+/** How long the first sentence of a Play may be before it is cut (characters). The aim is a first sound within ~3 s: the engine makes `rtf` seconds of speech per second, speech runs ~14.5 characters a second.
+ * So a fast engine (rtf 7 or more: 300 characters in 3 s) never cuts; a slower one cuts only a first sentence that would take longer than that (never below 60 characters); speed not measured yet: 220. */
+export const FIRST_SECONDS = 3, CHARS_PER_SEC = 14.5;
+export function firstLimit(rtf) { if (rtf == null) return 220; const n = Math.round(FIRST_SECONDS * rtf * CHARS_PER_SEC); return n >= 300 ? Infinity : Math.max(60, n); }
+/** The engine pieces of one sentence: [text...]. Whole unless it is longer than the engine takes, or (slow engine) it is the first one of a Play. */
+export function enginePieces(say, { maxPh = MAX_PHONEMES, first = false, firstMax = Infinity } = {}) {
+  let parts = [say];
+  if (first) { const c = firstClauseCut(say, firstMax); if (c) parts = c; }
+  parts = parts.flatMap((t) => speechParts(t, maxPh));
+  return parts.map((t, i) => (i < parts.length - 1 ? unfinished(t) : t));
 }
-/** Flat list of clips to synthesize/play from sentence `start`. Only the very first sentence is cut short. */
-export function buildClips(sents, start, shortFirst = true) {
+/**
+ * Flat list of clips to synthesize/play from sentence `start`. One clip per sentence; more only for a sentence the engine cannot take whole (or the first one on a slow engine).
+ * clip = { i: sentence, p: piece, text, last, base: spoken words before it in the sentence, cb: characters before it, tot: characters of the sentence, gap: kind of pause after it }
+ */
+export function buildClips(sents, start, opts = {}) {
   const out = [];
   for (let i = Math.max(0, start); i < sents.length; i++) {
-    const parts = i === start && shortFirst ? firstChunk(sents[i].say) : [sents[i].say];
-    let base = 0; parts.forEach((text, p) => { out.push({ i, p, text, last: p === parts.length - 1, base }); base += wordTokens(text).length; });   // base: how many spoken words of the sentence come before this clip
+    const x = sents[i], parts = enginePieces(x.say, { maxPh: opts.maxPh, first: i === start && opts.firstMax != null && opts.firstMax !== Infinity, firstMax: opts.firstMax });
+    let base = 0, cb = 0; parts.forEach((text, p) => { const last = p === parts.length - 1; out.push({ i, p, text, last, base, cb, tot: x.say.length, gap: last ? x.after || 'sentence' : 'piece' }); base += wordTokens(text).length; cb += text.length + 1; });
   }
   return out;
 }
@@ -129,7 +136,10 @@ export function findResume(sents, rec, c) {
   if (!rec || rec.c !== c || !sents.length) return -1;
   const at = sents.findIndex((x) => x.s === rec.s); if (at >= 0 && sents[at].say.startsWith(rec.q.slice(0, 24))) return at;
   const byText = sents.findIndex((x) => x.say.startsWith(rec.q)); if (byText >= 0) return byText;
-  return -1;
+  // saved by an older version that cut long sentences into pieces: the saved piece now sits inside a whole sentence
+  const key = rec.q.slice(0, 24); let best = -1, bd = Infinity;
+  sents.forEach((x, i) => { if (key.length >= 12 && x.say.includes(key)) { const d = Math.abs(x.s - rec.s); if (d < bd) { bd = d; best = i; } } });
+  return best;
 }
 /** The bar text: "Resume from: “Once when I was six years…”" */
 export function resumeLabel(rec) { const q = rec.q.trim(); return `Resume from: \u201C${q.length >= QUOTE_LEN ? q.replace(/\s+\S*$/, '') : q}\u2026\u201D`; }

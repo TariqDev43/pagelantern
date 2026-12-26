@@ -41,3 +41,34 @@ html[data-style=classic][data-theme=forest],html[data-style=classic][data-theme=
 #narrPanel .narr-eng>span:first-child{flex:0 0 88px}
 #narrPanel .narr-eng .btn{flex:0 0 auto}
 .narrbar #nbGet{white-space:nowrap}
+
+/* Phones: the narrator sits at the bottom, over the page slider, so it never covers the words being read. While it asks for a download it may
+   grow over the page foot (page number), still below the text. */
+@media (max-width:560px),(max-height:500px){
+  .narrbar{top:auto;bottom:calc(4px + var(--sab));gap:4px;padding:0 4px;border-radius:16px;box-shadow:0 2px 12px var(--shadow)}
+  .narrbar .btn.icon{width:44px;min-width:44px;min-height:44px}
+  .narrbar .btn.small{min-height:40px;padding:0 12px}
+  body:has(.narrbar:not([hidden])) .bar.bottom{visibility:hidden}
+  #btnNarrCfg{width:44px;min-width:44px}
+  .nb-text{max-width:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .narrbar:has(#nbGet:not([hidden])) #nbPlay{display:none}   /* nothing to play before the download */
+  .narrbar:has(#nbGet:not([hidden])){padding-left:12px}
+  #narrPanel .swatches{gap:4px;justify-content:space-between;flex-wrap:nowrap}
+  .swatches button{width:40px;height:40px;min-height:40px;font-size:12px}
+  #narrPanel .row:has(.swatches){flex-wrap:wrap;gap:4px}#narrPanel .row:has(.swatches)>span{flex:1 1 100%}
+  #narrPanel .narr-eng,#narrPanel .narr-cache{display:grid;grid-template-columns:1fr auto;gap:0 12px}
+  #narrPanel .narr-eng[hidden]{display:none!important}
+  #narrPanel .narr-eng>.btn,#narrPanel .narr-cache>.btn{grid-column:2;grid-row:1/3}
+  #narrPanel .row>.btn{font-size:15px;padding:0 10px;white-space:nowrap}
+  .narr-gpu input{width:20px;height:20px;flex:none;margin:0}
+}
+@media (max-width:560px){
+  .narrbar{width:calc(100vw - 12px);max-width:none}.nb-mid{flex:1}
+  .narrbar:has(#nbSys:not([hidden])){flex-wrap:wrap;padding:6px 6px 6px 12px}
+  .narrbar:has(#nbSys:not([hidden])) .nb-mid{flex:1 1 100%;order:-1;padding:0}
+  .narrbar:has(#nbSys:not([hidden])) .btn.small{flex:1 1 auto;padding:0 8px;white-space:nowrap}
+}
+@media (max-height:500px) and (min-width:561px){
+  .narrbar{bottom:calc(2px + var(--sab));max-width:calc(100vw - 24px)}
+  .narrbar .btn.icon{min-height:40px}.narrbar .btn.small{min-height:40px}
+}

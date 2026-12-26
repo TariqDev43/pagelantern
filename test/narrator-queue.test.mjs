@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { hash, cacheKey, LruIndex, firstChunk, buildClips, RtfMeter, rtfLabel, planNext, startDecision, nextStart, timeStretch, findResume, resumeLabel, resumeRecord, pickStart, FIRST_MAX } from '../js/narrator-queue.js';
+import { hash, cacheKey, LruIndex, buildClips, enginePieces, pauseSec, firstLimit, PAUSE, RtfMeter, rtfLabel, planNext, startDecision, nextStart, timeStretch, findResume, resumeLabel, resumeRecord, pickStart } from '../js/narrator-queue.js';
 
 test('cache key: stable, differs by book, voice and text; has no speed', () => {
   assert.equal(cacheKey('b1', 'af_heart', 'Hello there.'), cacheKey('b1', 'af_heart', 'Hello there.'));
@@ -13,18 +13,32 @@ test('LRU evicts least recently used, never the new entry, keeps total right', (
   l.add('big', 10); assert.equal(l.total, 10); l.delete('big'); assert.equal(l.total, 0);
   const m = new LruIndex(100); m.add('x', 30); m.add('y', 30); const n = new LruIndex(100); n.load(m.dump()); assert.equal(n.total, 60); n.touch('x'); assert.deepEqual(n.add('z', 50), ['y']);
 });
-test('first chunk: short text untouched, long text cut at a comma within 60 chars', () => {
-  assert.deepEqual(firstChunk('A short one.'), ['A short one.']);
-  const t = 'When I was six years old I saw a magnificent picture, in a book about the primeval forest.';
-  const [a, b] = firstChunk(t); assert.ok(a.length <= FIRST_MAX); assert.ok(a.endsWith(',')); assert.equal(a + ' ' + b, t);
-  const nocomma = 'This sentence has no commas at all but it is certainly rather long indeed yes.'; const r = firstChunk(nocomma); assert.equal(r.length, 2); assert.ok(r[0].length <= FIRST_MAX); assert.equal(r.join(' '), nocomma);
-  assert.deepEqual(firstChunk('x'.repeat(100)), ['x'.repeat(100)]);   // no space: leave it
-  assert.deepEqual(firstChunk('Thirty characters of text, ok.'.repeat(1) + ' tiny'), ['Thirty characters of text, ok. tiny']);
+const LONGS = 'The old harbour, which had seen ten thousand ships, and the lighthouse, which had saved a thousand more, and the long grey wall, which had held back the sea for three hundred years, all stood silent in the morning mist, waiting for the fishing fleet that would never come home again, while the gulls wheeled over the empty quay.';
+test('buildClips: one clip per sentence, even a long first one; flags, words and pauses are right', () => {
+  const s = [{ say: 'When I was six years old I saw a magnificent picture, in a book about the primeval forest.', after: 'sentence' }, { say: 'Second.', after: 'para' }, { say: 'Third.', after: 'heading' }];
+  const c = buildClips(s, 0); assert.equal(c.length, 3); assert.deepEqual(c.map((x) => [x.i, x.p, x.last, x.gap]), [[0, 0, true, 'sentence'], [1, 0, true, 'para'], [2, 0, true, 'heading']]);
+  assert.equal(c[0].text, s[0].say);
+  assert.equal(buildClips(s, 1).length, 2); assert.equal(buildClips(s, 9).length, 0); assert.equal(buildClips(s, 2)[0].gap, 'heading');
 });
-test('buildClips: only the first sentence is split; indexes and last flags are right', () => {
-  const s = [{ say: 'When I was six years old I saw a magnificent picture, in a book about the primeval forest.' }, { say: 'Second.' }, { say: 'Third.' }];
-  const c = buildClips(s, 0); assert.equal(c.length, 4); assert.deepEqual(c.map((x) => [x.i, x.p, x.last]), [[0, 0, false], [0, 1, true], [1, 0, true], [2, 0, true]]);
-  assert.equal(buildClips(s, 1).length, 2); assert.equal(buildClips(s, 0, false).length, 3); assert.equal(buildClips(s, 9).length, 0);
+test('buildClips: a sentence over the engine limit becomes pieces with the short pause between and the real pause at the end', () => {
+  const c = buildClips([{ say: LONGS, after: 'para' }], 0); assert.ok(c.length >= 2);
+  assert.deepEqual(c.map((x) => x.last), c.map((_, i) => i === c.length - 1)); assert.deepEqual(c.map((x) => x.gap), c.map((_, i) => (i === c.length - 1 ? 'para' : 'piece')));
+  assert.equal(c.every((x) => x.i === 0), true); assert.equal(c.reduce((n, x) => n + x.text.split(/\s+/).length, 0), LONGS.split(/\s+/).length);
+  assert.deepEqual(c.map((x) => x.base), c.map((_, i) => c.slice(0, i).reduce((n, y) => n + y.text.split(/\s+/).length, 0)));   // words before each piece: the word highlight stays inside the sentence
+  assert.ok(c.slice(0, -1).every((x) => /,$/.test(x.text)));
+});
+test('first sentence: whole on a fast engine, cut at a clause only when the engine is slow', () => {
+  const t = 'When the first light of the morning crept over the hills, the farmers slowly woke and the bells began to ring across the valley.';
+  const s = [{ say: t, after: 'sentence' }, { say: t, after: 'sentence' }];
+  assert.equal(firstLimit(8), Infinity); assert.equal(firstLimit(0.6), 60); assert.equal(firstLimit(2), 87); assert.equal(firstLimit(null), 220);
+  assert.equal(buildClips(s, 0, { firstMax: firstLimit(8) }).length, 2);
+  const slow = buildClips(s, 0, { firstMax: firstLimit(0.6) }); assert.equal(slow.length, 3); assert.ok(/,$/.test(slow[0].text)); assert.equal(slow[0].gap, 'piece'); assert.equal(slow[2].p, 0);   // only the first one
+  assert.equal(buildClips(s, 0, { firstMax: firstLimit(null) }).length, 2);   // unknown speed: a 130-character sentence is left whole
+  assert.deepEqual(enginePieces('Short.', { first: true, firstMax: 90 }), ['Short.']);
+});
+test('pauses: ordered, scale with the reading speed', () => {
+  assert.ok(PAUSE.piece < PAUSE.line && PAUSE.line < PAUSE.sentence && PAUSE.sentence < PAUSE.para && PAUSE.para < PAUSE.heading);
+  assert.ok(Math.abs(pauseSec('sentence', 2) - PAUSE.sentence / 2) < 1e-9); assert.ok(pauseSec('para', 0.75) > pauseSec('para', 1)); assert.equal(pauseSec('nonsense', 1), PAUSE.sentence);
 });
 test('RTF meter and label', () => {
   const m = new RtfMeter(); assert.equal(m.rtf, null); m.add(2, 1000); m.add(4, 2000); assert.equal(m.rtf, 2);
@@ -68,6 +82,11 @@ test('resume: found by offset, by words when the offset moved, -1 for other chap
   const moved = S.map((x) => ({ ...x, s: x.s + 7 })); assert.equal(findResume(moved, rec, 3), 1);
   assert.equal(findResume([{ s: 20, say: 'Completely different text now.' }], rec, 3), -1);
   assert.equal(findResume([{ s: 5, say: 'Other.' }], { ...rec, s: 99 }, 3), -1);
+});
+test('resume saved by the old version (a piece of a long sentence) finds the whole sentence now', () => {
+  const whole = [{ s: 0, say: 'Short one.' }, { s: 12, say: 'The old harbour, which had seen ten thousand ships, and the lighthouse, which had saved a thousand more, all stood silent.' }, { s: 140, say: 'End.' }];
+  const rec = { bookId: 'b', c: 2, s: 60, q: 'and the lighthouse, which had saved a thousand more,'.slice(0, 48), t: 1 };
+  assert.equal(findResume(whole, rec, 2), 1); assert.equal(findResume(whole, { ...rec, q: 'zzz not here at all, nothing like it in the text' }, 2), -1);
 });
 test('resume label shortens to whole words', () => {
   assert.equal(resumeLabel({ q: 'It was a book.' }), 'Resume from: \u201CIt was a book.\u2026\u201D');

@@ -56,6 +56,35 @@ export function silenceBounds(x, sr) {
   while (a < x.length && Math.abs(x[a]) < th) a++; while (b > a && Math.abs(x[b - 1]) < th) b--; return { lead: a / sr, trail: (x.length - b) / sr };
 }
 /**
+ * The clip without its own leading and trailing silence (so the pauses between sentences are the ones the player chooses): keeps `padLead`/`padTrail` seconds
+ * of the silence and fades the cut ends over 6 ms (no clicks). Returns a copy (or the clip itself when there is nothing to cut or it is silent).
+ */
+export function trimSilence(x, sr, padLead = 0.012, padTrail = 0.03) {
+  const b = silenceBounds(x, sr); if (b.lead + b.trail >= x.length / sr - 0.02) return x;
+  const a = Math.max(0, Math.round((b.lead - padLead) * sr)), e = Math.min(x.length, x.length - Math.round(Math.max(0, b.trail - padTrail) * sr));
+  if (a === 0 && e === x.length) return x;
+  const y = x.slice(a, e), f = Math.min(Math.round(sr * 0.006), y.length >> 1);
+  for (let i = 0; i < f; i++) { const g = i / f; if (a > 0) y[i] *= g; if (e < x.length) y[y.length - 1 - i] *= g; }
+  return y;
+}
+/**
+ * A comma pause the engine made too long (over `over` seconds of near-silence inside the clip) is shortened to `to` seconds; the speech itself is not touched.
+ * The cut is in the middle of the silence (a few ms of near-silence on both sides, so no click). Returns the clip itself when nothing is that long.
+ */
+export function shortenPauses(x, sr, over = 0.4, to = 0.3) {
+  let peak = 0; for (let i = 0; i < x.length; i += 8) peak = Math.max(peak, Math.abs(x[i])); const th = peak * 0.02; if (!th) return x;
+  const win = Math.max(1, Math.round(sr * 0.01)), runs = []; let from = -1;
+  for (let i = 0; i + win <= x.length; i += win) {
+    let q = 0; for (let k = i; k < i + win; k++) { const a = Math.abs(x[k]); if (a > q) q = a; }
+    if (q < th) { if (from < 0) from = i; } else if (from >= 0) { runs.push([from, i]); from = -1; }
+  }
+  const cuts = runs.filter(([a, b]) => (b - a) / sr > over); if (!cuts.length) return x;
+  const cut = cuts.map(([a, b]) => { const drop = (b - a) - Math.round(to * sr), at = a + ((b - a - drop) >> 1); return [at, at + drop]; });
+  let n = x.length; for (const [a, b] of cut) n -= b - a; const y = new Float32Array(n); let o = 0, p = 0;
+  for (const [a, b] of cut) { y.set(x.subarray(p, a), o); o += a - p; p = b; } y.set(x.subarray(p), o);
+  return y;
+}
+/**
  * text: what is spoken; dur: seconds of audio (at speed 1.0); lead/trail: silence at the ends. Returns [{t0, t1, tok}] in seconds, in order,
  * words share the speech time in proportion to length and syllables, with a share left for the pause after a comma or full stop.
  */

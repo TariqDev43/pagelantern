@@ -111,7 +111,19 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 function busy(msg) { const b = $('#busy'); if (msg) { $('#busyMsg').textContent = msg; b.hidden = false; } else b.hidden = true; }
 
 /* ---------------- layout ---------------- */
+// Phones, upright or sideways: the same query as the phone rules in css/reader.css. Slim frame and margins, small header and footer, two pages when sideways.
+const phoneMq = matchMedia('(max-width:560px),(max-height:500px)');
+function computePhoneLayout() {
+  const sr = stage.getBoundingClientRect(), classic = S.style === 'classic', wide = innerWidth > innerHeight && innerWidth >= 560;
+  const frame = classic ? 24 : 12;   // the cover (10 px a side in Classic) and a little air
+  const cols = S.pages === '2' || (S.pages === 'auto' && wide) ? 2 : 1;
+  const H = Math.floor(clamp(sr.height - frame, 160, 980)), P = Math.floor(clamp(sr.width - frame, 240, cols === 2 ? 1380 : 760) / cols), W = P * cols;
+  const m = clamp(Math.round(S.margin * .45), 12, 60), hdr = wide ? 22 : 36, ftr = wide ? 20 : 34;
+  const colW = P - 2 * m, gap = 2 * m;
+  return { single: cols === 1, cols, W, H, P, m, hdr, ftr, colW, gap, flowH: H - hdr - ftr, stride: cols * (colW + gap), phone: true, sig: ['phone', W, H, cols, m, S.font, S.size, S.lh, S.style, S.fancy].join('|') };
+}
 function computeLayout() {
+  if (phoneMq.matches) return computePhoneLayout();
   const sr = stage.getBoundingClientRect();
   const classic = S.style === 'classic';
   const availW = Math.max(280, sr.width - (classic ? 96 : 40)), availH = Math.max(300, sr.height - (classic ? 76 : 14 + 34));
@@ -131,7 +143,7 @@ function applyLayout() {
   L = computeLayout();
   document.body.classList.toggle('single', L.single);
   Object.assign(book.style, { width: L.W + 'px', height: L.H + 'px' });
-  book.style.setProperty('--em', (L.m + 14) + 'px'); book.style.setProperty('--imgh', (L.flowH - 8) + 'px'); book.style.setProperty('--hdr', L.hdr + 'px'); book.style.setProperty('--ftr', L.ftr + 'px');
+  book.style.setProperty('--em', (L.m + (L.phone ? 10 : 14)) + 'px'); book.style.setProperty('--imgh', (L.flowH - 8) + 'px'); book.style.setProperty('--hdr', L.hdr + 'px'); book.style.setProperty('--ftr', L.ftr + 'px');
   const fw = L.cols * L.colW + (L.cols - 1) * L.gap;
   Object.assign(flow.style, { left: L.m + 'px', top: L.hdr + 'px', width: fw + 'px', height: L.flowH + 'px', columnWidth: L.colW + 'px', columnCount: String(L.cols), columnGap: L.gap + 'px' });
   const rw = L.colW;
@@ -181,12 +193,14 @@ async function renderChapter(c, target = { s: 0 }, dir = 0) {
   let s = 0;
   if (target === 'end') s = n - 1;
   else if (typeof target.offset === 'number') s = offsetSpread(target.offset);
+  else if (typeof target.keep === 'number') s = keepSpread(target.keep);
   else if (target.frag) s = anchorSpread(target.frag);
   else if (typeof target.f === 'number') s = Math.floor(target.f * n + 1e-6);
   else s = target.s || 0;
   pos.c = c; pos.n = n; pos.s = clamp(s, 0, n - 1);
   flow.scrollLeft = pos.s * L.stride;
-  animateIn(dir); chrome(); savePos(); hidePop();
+  pageTop = typeof target.keep === 'number' ? target.keep : firstOffset();
+  animateIn(dir); chrome(typeof target.keep === 'number'); savePos(); hidePop();
   if (target.flash) flashRange(target.flash[0], target.flash[1]);
   if (!measuring) measureAll();
 }
@@ -196,6 +210,26 @@ function anchorSpread(frag) {
   const x = t.getBoundingClientRect().left - flow.getBoundingClientRect().left + flow.scrollLeft;
   return Math.floor(Math.floor(x / (L.colW + L.gap)) / L.cols);
 }
+/* The place in the text where the page on screen starts. It is noted at every page turn, so turning the phone or changing the text size
+   comes back to the same words (and turning it back again lands on the same page). */
+let pageTop = null;
+function firstOffset() {
+  if (!pos.s) return 0;
+  const left = flow.getBoundingClientRect().left - flow.scrollLeft, r = document.createRange();
+  const at = (n, i) => { r.setStart(n, i); r.setEnd(n, i + 1); const q = r.getClientRects()[0]; return q ? Math.floor(Math.floor((q.left - left + 1) / (L.colW + L.gap)) / L.cols) : -1; };
+  let base = 0;
+  for (const n of textNodes(flow)) {
+    const t = n.data, last = t.trimEnd().length - 1;
+    if (last >= 0 && at(n, last) >= pos.s) {
+      let a = t.length - t.trimStart().length, b = last;
+      while (a < b) { let m = (a + b) >> 1; while (m > a && /\s/.test(t[m])) m--; if (at(n, m) >= pos.s) b = m; else { a = m + 1; while (a < b && /\s/.test(t[a])) a++; } }
+      return base + b;
+    }
+    base += t.length;
+  }
+  return null;
+}
+function keepSpread(off) { let p = 0; for (const n of textNodes(flow)) { const l = n.data.length; if (off < p + l) return charSpread(n, off - p); p += l; } return 0; }
 function flip(dir) {
   const leaf = $('#leaf'); leaf.className = 'leaf ' + (dir > 0 ? 'fwd' : 'back'); leaf.hidden = false;
   const s = dir > 0 ? -1 : 1, T = (deg) => `perspective(1800px) rotateY(${s * deg}deg)`;
@@ -207,13 +241,13 @@ function animateIn(dir) {
   if (S.style === 'classic') { flip(dir); return; }
   flow.animate([{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' });
 }
-function showSpread(s, dir) { pos.s = clamp(s, 0, pos.n - 1); flow.scrollLeft = pos.s * L.stride; animateIn(dir); chrome(); savePos(); }
+function showSpread(s, dir) { pos.s = clamp(s, 0, pos.n - 1); flow.scrollLeft = pos.s * L.stride; pageTop = firstOffset(); animateIn(dir); chrome(); savePos(); }
 
 /* ---------------- original PDF pages ---------------- */
 let origGen = 0;
 async function renderOrig(dir = 0) {
   const gen = ++origGen;
-  const m = 16, bw = L.P - 2 * m, bh = L.H - 2 * m;
+  const m = L.phone ? 6 : 16, bw = L.P - 2 * m, bh = L.H - 2 * m;
   origPage = clamp(origPage, 1, origN);
   if (L.cols === 2 && origPage % 2 === 0) origPage -= 1;   // spreads are (1,2) (3,4) ...
   cvR.style.display = L.cols === 2 && origPage + 1 <= origN ? '' : 'none';
@@ -228,7 +262,7 @@ async function renderOrig(dir = 0) {
 }
 
 /* ---------------- chrome (header, page numbers, progress) ---------------- */
-function chrome() {
+function chrome(sameText = false) {
   if (!cur) return;
   const orig = cur.mode === 'orig';
   $('#bookTitle').textContent = cur.meta.title;
@@ -258,7 +292,7 @@ function chrome() {
   markToc();
   const frac = pct || 0; book.style.setProperty('--bl', (4 + 11 * frac).toFixed(1) + 'px'); book.style.setProperty('--br', (4 + 11 * (1 - frac)).toFixed(1) + 'px');
   renderRibbons();
-  narr?.pageChanged();
+  narr?.pageChanged(sameText);
 }
 let saveT;
 function savePos() {
@@ -326,7 +360,7 @@ function relayout(keepFraction = true) {
   if (L.sig === old) return;
   measureGen++; measuring = false; spreads = []; words = [];
   if (cur.mode === 'orig') { renderOrig(); return; }
-  renderChapter(pos.c, { f: keepFraction ? f : 0 });
+  renderChapter(pos.c, keepFraction && pageTop != null ? { keep: pageTop } : { f: keepFraction ? f : 0 });
 }
 
 /* ---------------- optional services (pagelantern.config.json) ---------------- */
@@ -411,7 +445,9 @@ function saveSnip() {
 const fileTitle = (t) => { t = (t || '').trim(); return /^[a-z0-9_.-]+$/.test(t) ? t.replace(/\.(epub|pdf)$/i, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : t; };
 let shelfEls = [], shelfPer = 0, lastShelfBooks = [];
 function perRow() {
-  const w = $('#shelfwrap').clientWidth; const inner = w - 2 * (16 + 24) + 22; return Math.max(2, Math.floor(inner / (120 + 22)));
+  const w = $('#shelfwrap').clientWidth;
+  if (phoneMq.matches) { const g = getComputedStyle($('#shelf')), v = (k) => parseFloat(g.getPropertyValue(k)); return Math.max(1, Math.floor((w - 2 * v('--side') + v('--bgap')) / (v('--bw') + v('--bgap')))); }
+  const inner = w - 2 * (16 + 24) + 22; return Math.max(2, Math.floor(inner / (120 + 22)));
 }
 function layoutShelf(force) {
   const per = perRow(); if (!force && per === shelfPer) return; shelfPer = per;
@@ -449,8 +485,9 @@ async function renderHero(books) {
     lead = `${dt}${au ? ' by ' + au : ''}, ${pct ? 'open near ' + pct + '% read' : 'not started'}`;
   }
   const caps = ['c1', 'c2', 'c3', 'c4'].map(c => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'hcap ' + c); s.setAttribute('aria-hidden', 'true'); s.setAttribute('viewBox', '0 0 56 56'); s.innerHTML = '<use href="#cap"/>'; return s; });
-  const open = el('div', { class: 'hopen', 'aria-hidden': 'true' }, ...caps, el('div', { class: 'hpages' }, el('i', { class: 'hribbon' }), ...text));
-  hero.append(open, side); hero.setAttribute('aria-label', lead ? 'Continue reading: ' + lead : 'Welcome');
+  const open = el('div', { class: 'hopen' + (books.length ? '' : ' welcome'), 'aria-hidden': 'true' }, ...caps, el('div', { class: 'hpages' }, el('i', { class: 'hribbon' }), ...text));
+  hero.replaceChildren(open, side);   // (not append: two quick taps on Library drew the book twice)
+  hero.setAttribute('aria-label', lead ? 'Continue reading: ' + lead : 'Welcome'); fitHero();
 }
 async function renderShelf() {
   const local = (await db.all('books')).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
@@ -485,6 +522,23 @@ async function renderShelf() {
 }
 let shelfN = 0;
 new ResizeObserver(() => { if (!$('#library').hidden && shelfEls.length) layoutShelf(false); }).observe($('#shelfwrap'));
+/* Home book on phones: its pages are small, so the text is cut on a whole line and runs on from the left page to the right one. */
+function fitHero() {
+  const [l, r] = document.querySelectorAll('#hero .hpg p'); if (!l || !r || l.closest('.tp, .welcome')) return;
+  l._t ??= l.textContent; r._t ??= r.textContent;
+  for (const p of [l, r]) { p.textContent = p._t; p.style.maxHeight = ''; }
+  if (!phoneMq.matches) return;
+  const words = (l._t + ' ' + r._t).split(/\s+/).filter(Boolean);
+  const fill = (p, from, dots) => {
+    const pg = p.parentElement, cs = getComputedStyle(pg), lh = parseFloat(getComputedStyle(p).lineHeight), max = Math.floor((pg.clientHeight - parseFloat(cs.paddingBottom) - (p.offsetTop) + 1) / lh) * lh;
+    p.style.maxHeight = max + 'px'; let a = 0, b = words.length - from; const put = (n) => { p.textContent = words.slice(from, from + n).join(' ') + (dots && from + n < words.length ? '…' : ''); return p.scrollHeight <= max + 1; };
+    while (a < b) { const m = (a + b + 1) >> 1; if (put(m)) a = m; else b = m - 1; } put(a); return from + a;
+  };
+  fill(r, fill(l, 0, false), true);
+}
+let heroW = 0; new ResizeObserver(() => { const w = $('#hero').clientWidth; if (w && w !== heroW) { heroW = w; fitHero(); } }).observe($('#hero'));
+document.fonts?.addEventListener?.('loadingdone', () => { if (!$('#library').hidden) fitHero(); });
+phoneMq.addEventListener('change', () => { if (!$('#library').hidden && shelfEls.length) layoutShelf(true); });
 function renderBorrow() {
   const box = $('#borrow'); if (box.children.length) return;
   for (const g of GB_PICKS) {
@@ -703,6 +757,7 @@ function showPop(rect, mode, hl) {
   }
   pop.hidden = false; const w = pop.offsetWidth, h = pop.offsetHeight;
   let left = clamp(rect.left + rect.width / 2 - w / 2, 8, innerWidth - w - 8), top = rect.top - h - 10; if (top < 64) top = rect.bottom + 10;
+  if (phoneMq.matches) { top = rect.bottom + 30; if (top + h > innerHeight - 8) top = Math.max(8, rect.top - h - 10); }   // below the words and their handles: the phone puts its own copy menu above them
   pop.style.left = left + 'px'; pop.style.top = top + 'px';
 }
 async function createHighlight(color) {
@@ -930,7 +985,7 @@ function openPanel(id) {
   const from = document.activeElement; closePanels(true); if (from && from !== document.body) panelOpener = from;
   closePop(); const p = $(id); p.hidden = false; $('#scrim').hidden = false;
   document.querySelectorAll('#topbar, #library, #allnotes, #discover, #reader, #bottombar').forEach(n => n.setAttribute('inert', ''));
-  setTimeout(() => ($('input,select,button:not([data-close])', p) || p).focus?.(), 30);
+  setTimeout(() => ((matchMedia('(pointer:coarse)').matches ? null : $('input,select,button:not([data-close])', p)) || p).focus?.(), 30);   // touch: focus the panel itself, or the on-screen keyboard jumps up over it
   if (id === '#tocPanel') { markToc(); $('#tocList .cur')?.scrollIntoView({ block: 'center' }); }
 }
 function closePanels(keepFocus) {
@@ -1175,7 +1230,7 @@ function wake() { document.body.classList.remove('idle'); clearTimeout(idleT); i
 document.querySelectorAll('.bar').forEach(b => { b.addEventListener('mouseenter', () => overBar = true); b.addEventListener('mouseleave', () => { overBar = false; wake(); }); });
 
 addEventListener('keydown', (e) => {
-  if (e.target.matches?.('input[type=number]')) { if (e.key === 'Enter') gotoPage(); return; }
+  if (e.target.matches?.('input[type=number]')) { if (e.key === 'Enter') gotoPage(); if (e.key !== 'Escape') return; }
   if (e.key === 'Escape') { if (!$('#cloudPop').hidden) { closePop(); $('#btnCloud').focus(); return; } closePanels(); hidePop(); return; }
   if (!cur || panelOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
@@ -1224,7 +1279,11 @@ $('#btnUpdate').addEventListener('click', checkUpdate);
 $('#gotoBtn').addEventListener('click', gotoPage);
 $('#scrim').addEventListener('click', closePanels);
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closePanels));
-addEventListener('resize', relayoutSoon);
+addEventListener('resize', relayoutSoon); new ResizeObserver(relayoutSoon).observe(stage);   // the stage also shrinks when an update notice adds a row
+{ // phones: the top bar gets a background once books pass under it
+  const libs = [...document.querySelectorAll('.library')], mark = () => document.body.classList.toggle('scrolled', libs.some(l => !l.hidden && l.scrollTop > 8));
+  libs.forEach(l => { l.addEventListener('scroll', mark, { passive: true }); new MutationObserver(() => requestAnimationFrame(mark)).observe(l, { attributes: true, attributeFilter: ['hidden'] }); });
+}
 
 /* drop / choose files */
 const fileInput = $('#fileInput');

@@ -60,6 +60,12 @@ try {
       const p1 = await page.locator('#progRight').textContent(), t1 = await page.locator('#flow').evaluate((e) => e.scrollLeft);
       ok(p0 !== p1 || t0 !== t1, `${tag}: page turned (${p0.trim()} -> ${p1.trim()})`);
       await page.screenshot({ path: path.join(shots, `${tag}-3-page2-light.png`) });
+      if (w === 360) {   // phone page: wide left-aligned text, and turning the phone sideways and back keeps the reader at the same words
+        const at = () => page.evaluate(() => { const f = document.querySelector('#flow'), r = f.getBoundingClientRect(), t = document.createTreeWalker(f, NodeFilter.SHOW_TEXT), g = document.createRange(); let n, off = 0, a = null, b = 0; while ((n = t.nextNode())) { for (const m of n.data.matchAll(/\S+/g)) { g.setStart(n, m.index); g.setEnd(n, m.index + 1); const q = g.getClientRects()[0]; if (q && q.left >= r.left - 1 && q.left < r.right) { a ??= off + m.index; b = off + m.index; } } off += n.data.length; } return { a, b, col: window.__reader.L.colW, cols: window.__reader.L.cols, align: getComputedStyle(f).textAlign }; });
+        const up = await at(); await page.setViewportSize({ width: h, height: w }); await page.waitForTimeout(700); const side = await at(); await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(700); const back = await at();
+        ok(up.col >= 290 && up.align === 'left', `${tag}: text column ${up.col} px, ${up.align}-aligned`); ok(side.cols === 2 && side.a <= up.a && side.b >= up.a && back.a === up.a, `${tag}: turning the phone keeps the place (${up.a} -> ${side.a}..${side.b} -> ${back.a})`);
+        await page.mouse.move(w / 2, h / 2); await page.mouse.move(w / 2, h / 2 + 5); await page.waitForTimeout(400);   // the bars fade out after 3 s without a touch: bring them back
+      }
       // dark mode
       await page.locator('#btnTheme').click(); await page.waitForTimeout(500);
       const dark = await page.evaluate(() => document.documentElement.dataset.mode || document.documentElement.dataset.theme || '');
