@@ -105,6 +105,47 @@ try {
     }
     srv.close();
   }
+  // A book that tries to bring its own code: capital and mixed-case tags (XHTML keeps those apart from the lower-case names until the page shows them), and text that turns into tags.
+  {
+    const srv = createServer({ proxies: false }); await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const page = await (await browser.newContext()).newPage(), asked = [];
+    page.on('request', (r) => { if (/evil/.test(r.url())) asked.push(r.url()); }); await page.goto(`http://127.0.0.1:${srv.address().port}/`);
+    const r = await page.evaluate(async () => {
+      const tags = ['script', 'SCRIPT', 'ScRiPt', 'style', 'STYLE', 'link', 'LINK', 'meta', 'META', 'BASE', 'iframe', 'IFRAME', 'IFrame', 'object', 'OBJECT', 'embed', 'EMBED', 'form', 'FORM', 'audio', 'Audio', 'video', 'VIDEO', 'noscript', 'NoScript', 'TEMPLATE'];
+      const x = (body) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>${body}</body></html>`;
+      const nasty = x(`<h1>Kept heading</h1><P>Kept capital paragraph</P>${tags.map((t) => `<${t} src="https://evil.invalid/${t}" href="https://evil.invalid/${t}">window.hit='${t}'</${t}>`).join('')}
+        <p ONCLICK="window.hit=1" OnMouseOver="window.hit=2" onfocus="window.hit=3" STYLE="position:fixed">Kept text</p><IMG SRC="none.png" ONERROR="window.hit=4"/><a HREF="javascript:window.hit=5">capital link</a><map><area HREF="javascript:window.hit=6"/></map>
+        <xmp>&lt;/xmp&gt;&lt;img src=x onerror="window.hit=7"&gt;</xmp><SVG><SCRIPT>window.hit=8</SCRIPT></SVG><Div><IFRAME src="https://evil.invalid/deep"><p>x</p></IFRAME>Kept end</Div>`);
+      const z = new JSZip(); z.file('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="a.opf"/></rootfiles></container>');
+      z.file('a.opf', '<package xmlns="http://www.idpf.org/2007/opf"><metadata/><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>'); z.file('c.xhtml', nasty);
+      const { openEpub } = await import('./js/epub.js'), { html } = await (await openEpub(await z.generateAsync({ type: 'blob' }))).chapters[0].load();
+      const d = document.createElement('div'); document.body.append(d); d.innerHTML = html; await new Promise((r) => setTimeout(r, 400)); d.querySelectorAll('p,a,area').forEach((e) => { e.dispatchEvent(new Event('mouseover')); if (e.tagName !== 'P') return; e.click(); });
+      const bad = [...d.querySelectorAll('*')].flatMap((e) => [...(tags.some((t) => t.toLowerCase() === e.localName.toLowerCase()) ? [e.localName] : []), ...[...e.attributes].filter((a) => /^on|^style$/i.test(a.name) || /javascript:/i.test(a.value)).map((a) => e.localName + '@' + a.name)]);
+      return { bad, hit: window.hit ?? null, kept: ['Kept heading', 'Kept capital paragraph', 'Kept text', 'capital link', 'Kept end'].filter((t) => !d.textContent.includes(t)) };
+    });
+    ok(!r.bad.length && r.hit === null && !asked.length, `book cleaner: tags and handlers in capitals or mixed case are removed${r.bad.length || r.hit !== null || asked.length ? ' -> ' + JSON.stringify(r) + asked : ''}`); ok(!r.kept.length, `book cleaner: the text of the book stays${r.kept.length ? ', missing: ' + r.kept : ''}`);
+    await page.context().close(); srv.close();
+  }
+  // The reading place: closed, turned and opened again three times, and closed while the book is still opening
+  {
+    const srv = createServer({ proxies: false }); await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}/`, page = await (await browser.newContext({ viewport: { width: 360, height: 800 }, reducedMotion: 'reduce' })).newPage();
+    const ready = async () => { await page.waitForFunction(() => window.__reader?.cur?.mode && document.querySelector('#busy').hidden && document.querySelector('#flow').textContent.length > 20, null, { timeout: 30000 }); await page.waitForTimeout(500); };
+    const at = () => page.evaluate(() => { const f = document.querySelector('#flow'), r = f.getBoundingClientRect(), t = document.createTreeWalker(f, NodeFilter.SHOW_TEXT), g = document.createRange(); let n, off = 0, a = null, b = 0; while ((n = t.nextNode())) { for (const m of n.data.matchAll(/\S+/g)) { g.setStart(n, m.index); g.setEnd(n, m.index + 1); const q = g.getClientRects()[0]; if (q && q.left >= r.left - 1 && q.left < r.right) { a ??= off + m.index; b = off + m.index; } } off += n.data.length; } return { c: window.__reader.pos.c, a, b }; });
+    const again = async (w, h) => { await page.goto('about:blank'); await page.setViewportSize({ width: w, height: h }); await page.goto(base); await ready(); return at(); };
+    await page.goto(base);
+    const long = await page.evaluate(async () => {   // three long made-up chapters: long enough that a rounded place would drift by pages
+      const w = 'harbour lantern keeper stones carried slowly along the quiet evening path while gulls and small boats waited for one more tide to turn'.split(' '); let k = 7; const say = (n) => Array.from({ length: n }, () => w[(k = (k * 31 + 11) % 9973) % w.length]).join(' '), z = new JSZip();
+      z.file('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="a.opf"/></rootfiles></container>'); const ids = [1, 2, 3];
+      z.file('a.opf', `<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Long test</dc:title></metadata><manifest><item id="n" href="n.xhtml" properties="nav" media-type="application/xhtml+xml"/>${ids.map((i) => `<item id="c${i}" href="c${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest><spine>${ids.map((i) => `<itemref idref="c${i}"/>`).join('')}</spine></package>`);
+      const x = (b) => `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title></head><body>${b}</body></html>`; z.file('n.xhtml', x(`<nav epub:type="toc"><ol>${ids.map((i) => `<li><a href="c${i}.xhtml">Chapter ${i}</a></li>`).join('')}</ol></nav>`));
+      for (const i of ids) z.file(`c${i}.xhtml`, x(`<h1>Chapter ${i}</h1>` + Array.from({ length: 40 }, (_, j) => `<p>${say(20 + (j * 17) % 60)}.</p>`).join(''))); return z.generateAsync({ type: 'base64' });
+    });
+    await page.setInputFiles('#fileInput', { name: 'long.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(long, 'base64') }); await ready(); await page.evaluate(() => document.querySelectorAll('#tocList button')[1].click()); await page.waitForTimeout(500); for (let i = 0; i < 11; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(400); }
+    await page.waitForTimeout(400); const o = await at(), seen = []; for (let i = 0; i < 3; i++) seen.push(await again(800, 360), await again(360, 800));
+    ok(o.a > 0 && seen.every((x) => x.c === o.c && x.a <= o.a && x.b >= o.a) && seen.at(-1).a === o.a, `place: closed, turned and opened again three times (chapter ${o.c}, ${o.a} -> ${seen.map((x) => x.a + '..' + x.b).join(', ')})`);
+    await page.goto('about:blank'); await page.goto(base, { waitUntil: 'commit' }); await page.waitForFunction(() => window.__reader).catch(() => {}); const x = await again(360, 800); ok(x.c === o.c && x.a === o.a, 'place: closed while the book was still opening');
+    await page.evaluate(() => { document.querySelector('#btnToc').click(); }); await page.waitForTimeout(400); ok(await page.evaluate(() => { const p = document.querySelector('#tocPanel'); return p.scrollTop === 0 && p.querySelector('.cur').getBoundingClientRect().bottom <= innerHeight; }), 'contents: opens at the top, with the current chapter on the screen');
+    await page.context().close(); srv.close();
+  }
 } finally { await browser.close(); }
 console.log(failed ? `\n${failed} check(s) FAILED. Screenshots: ${shots}` : `\nAll checks passed. Screenshots: ${shots}`);
 process.exit(failed ? 1 : 0);

@@ -270,7 +270,7 @@ export function initNarrator(host) {
     const mb = (await kokoro.cached(S.gpu)) ? ENGINE_MB : (S.gpu ? SIZE_MB.gpu : SIZE_MB.wasm);
     const phone = matchMedia('(max-width:560px),(max-height:500px)').matches;   // the phone bar has room for two short lines
     fail(phone ? `Natural voices are not installed (${mb} MB, one time).` : 'Natural voices are not installed. Download them once (' + mb + ' MB)' + (sysVoices().length ? ' or read with a system voice.' : ' to read aloud.'));
-    nbGet.textContent = 'Download'; const sz = document.createElement('span'); sz.className = 'nb-sz'; sz.textContent = ' · ' + mb + ' MB'; nbGet.append(sz); nbGet.hidden = false;   // the size also sits in the sentence, so phones show just "Download" nbSys.hidden = !sysVoices().length; setIcons();
+    nbGet.textContent = 'Download'; const sz = document.createElement('span'); sz.className = 'nb-sz'; sz.textContent = ' · ' + mb + ' MB'; nbGet.append(sz); nbGet.hidden = false;   // the size also sits in the sentence, so phones show just "Download"
   }
   async function ensureEngine(gen) {
     if (!isKokoro()) return true;
@@ -283,6 +283,7 @@ export function initNarrator(host) {
   }
   function fail(msg) {
     st.err = msg; st.active = false; st.paused = false; st.gen++; unmark(); player.cancel(); if (window.speechSynthesis) speechSynthesis.cancel(); st.gate = null;
+    if (matchMedia('(max-width:560px),(max-height:500px)').matches && /\)\. /.test(msg)) { console.warn(msg); msg = msg.replace(/ \(.*\)\./, '.'); }   // the phone bar has two short lines: show the advice, log the technical reason
     say(msg); nbSys.hidden = !sysVoices().length; setIcons(); updateMedia();
   }
   async function playChapterSys(gen, i) {

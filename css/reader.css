@@ -460,6 +460,12 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
 .no-updates #btnUpdate,.no-updates #updMsg,.no-updates #updPill{display:none!important}
 .noproxy-note{display:none}.no-proxy .noproxy-note{display:block}
 
+/* the shelf never shows through the top bar once it is scrolled; the home book's left page leaves room for its page number */
+body.view-library.scrolled .bar.top{background:var(--desk);box-shadow:0 1px 0 var(--line)}
+.hpg:not(.r) h3+p{-webkit-line-clamp:7}
+
+#cState{overflow-wrap:anywhere}   /* long email addresses */
+
 /* ===== Safe areas: nothing sits under a notch or the gesture bar (all of these are 0 on a desktop) ===== */
 .bar.top{padding:var(--sat) calc(14px + var(--sar)) 0 calc(14px + var(--sal))}
 .bar.bottom{padding-bottom:var(--sab)}
@@ -511,7 +517,6 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
   .library{padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar));padding-top:calc(var(--bar-h) + 12px)}
   #library .lib-inner{padding:0}
   .bar.top{transition:opacity .35s var(--ease),transform .35s var(--ease),background-color .2s}
-  body.view-library.scrolled .bar.top{background:var(--desk);box-shadow:0 1px 0 var(--line)}
   #library .hero{margin:4px 0 28px}
   .ht{font-size:32px}.ht.long{font-size:26px}
   .hero-side .au{font-size:20px;margin:4px 0 16px}
@@ -523,7 +528,7 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
   .hpg.r{padding-left:16px}
   .hpg p{display:block}
   .hpg:not(.r):not(.tp) p::first-letter{font-size:40px;line-height:.84;padding:2px 5px 0 0}
-  .hpg h3{font-size:11px;line-height:1.25;letter-spacing:.06em;white-space:normal;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:6px}
+  .hpg h3{overflow-wrap:anywhere;font-size:11px;line-height:1.25;letter-spacing:.06em;white-space:normal;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:6px}
   .hpg .tpt{font-size:19px;overflow-wrap:anywhere}
   .sech{margin-left:0;margin-right:0}
   .sech small{display:block;margin:2px 0 0}
@@ -538,6 +543,10 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
   .case.borrow .back{padding:16px 5px 0;gap:4px;overflow:hidden}
   .sp1{flex:1 1 0;min-width:40px;max-width:64px}
   .credit{margin:32px 0 12px}
+
+  /* account and sync: the little sync window spans the screen under the top bar (it hung off the left edge) */
+  .pop2{position:fixed;top:calc(var(--bar-h) + 2px);left:calc(8px + var(--sal));right:calc(8px + var(--sar));width:auto;max-width:360px;margin-left:auto}
+  .chk input{width:20px;height:20px;flex:none;margin:0}
 
   /* Discover, notes */
   .lib-head h1{font-size:28px}.lib-head p{margin-bottom:16px}
@@ -569,7 +578,9 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
   body.view-reader .bar.top #btnMode{padding:0 8px}
   /* an update notice gets its own row while it shows, so its size and Download stay readable */
   body.view-reader:has(#updPill:not([hidden])){--bar-h:calc(136px + var(--sat))}
-  body.view-reader .bar.top .updpill{order:3;flex:1 1 100%;justify-content:center;min-height:40px;margin:0}
+  body.view-library:has(#updPill:not([hidden])){--bar-h:calc(104px + var(--sat))}
+  body.view-library:has(#updPill:not([hidden])) .bar.top{flex-wrap:wrap;align-content:center;row-gap:4px}
+  .bar.top .updpill{order:3;flex:1 1 100%;justify-content:center;min-height:40px;margin:0;font-size:14px}
 }
 @media (max-width:359px){
   #shelf{--bw:112px;--bgap:12px}
@@ -589,6 +600,7 @@ html[data-theme=night],html[data-theme=forest],html[data-theme=slate]{--ok:#86d3
   .bar.bottom{flex-direction:row;align-items:center;gap:14px;padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar));background:var(--desk)}
   .prog{flex:1;order:2;display:flex}.prog-text{display:contents}#progLeft{order:1}#progRight{order:3}
   .run{font-size:11px}
+  html[data-style=classic] .curl::before,html[data-style=classic] .curl::after{inset:20px 0 0 20px}   /* the footer is 20 px here: the corner stays off the last line, the tap area keeps its size */
   .toast{bottom:calc(44px + var(--sab))}
   #library .hero{grid-template-columns:1fr 1fr;gap:24px}
   .hpages{height:200px}

@@ -40,7 +40,7 @@ html[data-style=classic][data-theme=forest],html[data-style=classic][data-theme=
 @media (pointer:coarse){.narr-here{display:none!important}}
 #narrPanel .narr-eng>span:first-child{flex:0 0 88px}
 #narrPanel .narr-eng .btn{flex:0 0 auto}
-.narrbar #nbGet{white-space:nowrap}
+.narrbar #nbGet{white-space:nowrap;flex:none}
 
 /* Phones: the narrator sits at the bottom, over the page slider, so it never covers the words being read. While it asks for a download it may
    grow over the page foot (page number), still below the text. */

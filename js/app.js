@@ -180,9 +180,9 @@ const allMeasured = () => cur.chapters.every((_, i) => spreads[i] !== undefined)
 /* ---------------- chapter render ---------------- */
 async function renderChapter(c, target = { s: 0 }, dir = 0) {
   const gen = ++renderGen;
-  c = clamp(c, 0, cur.chapters.length - 1);
+  c = clamp(c, 0, cur.chapters.length - 1); goingTo = { c, target };
   const ch = cur.chapters[c];
-  const { html, title } = await ch.load();
+  let html, title; try { ({ html, title } = await ch.load()); } catch (e) { if (gen === renderGen) goingTo = null; throw e; }
   if (gen !== renderGen) return;
   if (!ch.title && title) ch.title = title;
   flow.lang = cur.meta.lang || 'en';
@@ -190,17 +190,17 @@ async function renderChapter(c, target = { s: 0 }, dir = 0) {
   await ensureFont(); await imagesReady(flow);
   if (gen !== renderGen) return;
   const n = countSpreads(flow); spreads[c] = n; words[c] = wordCount(flow);
-  let s = 0;
+  let s = 0; const keep = typeof target.keep === 'number' ? target.keep : null;
   if (target === 'end') s = n - 1;
   else if (typeof target.offset === 'number') s = offsetSpread(target.offset);
-  else if (typeof target.keep === 'number') s = keepSpread(target.keep);
+  else if (keep !== null) s = keepSpread(keep);
   else if (target.frag) s = anchorSpread(target.frag);
   else if (typeof target.f === 'number') s = Math.floor(target.f * n + 1e-6);
   else s = target.s || 0;
-  pos.c = c; pos.n = n; pos.s = clamp(s, 0, n - 1);
+  pos.c = c; pos.n = n; pos.s = clamp(s, 0, n - 1); placeOf = cur.id; goingTo = null;
   flow.scrollLeft = pos.s * L.stride;
-  pageTop = typeof target.keep === 'number' ? target.keep : firstOffset();
-  animateIn(dir); chrome(typeof target.keep === 'number'); savePos(); hidePop();
+  pageTop = keep ?? firstOffset();
+  animateIn(dir); chrome(keep !== null); savePos(); hidePop();
   if (target.flash) flashRange(target.flash[0], target.flash[1]);
   if (!measuring) measureAll();
 }
@@ -213,6 +213,17 @@ function anchorSpread(frag) {
 /* The place in the text where the page on screen starts. It is noted at every page turn, so turning the phone or changing the text size
    comes back to the same words (and turning it back again lands on the same page). */
 let pageTop = null;
+let goingTo = null;   // the place renderChapter is on its way to: a resize in the middle goes there too, not back to the page before
+let placeOf = '';     // the book that pos/origPage belong to: while another book is still opening, nothing is saved
+let origTop = 0;      // original PDF pages: the page being read when two pages show (they start on an odd one), so turning back lands on it
+/* What is saved for a book. `at` is the exact spot in the text; it counts only together with its own c and f, so a place written by an older
+   version (which knows only c and f) still wins when it is newer. */
+function placeNow() {
+  const f = pos.n ? pos.s / pos.n : 0, o = { mode: cur.mode, c: pos.c, f, page: origTop || origPage, t: Date.now() };
+  if (cur.mode !== 'orig' && pageTop != null) o.at = { c: pos.c, f, o: pageTop };
+  return o;
+}
+const placeTarget = (p) => (p?.at && p.at.c === p.c && p.at.f === p.f && p.at.o >= 0 ? { keep: p.at.o } : { f: p?.f || 0 });
 function firstOffset() {
   if (!pos.s) return 0;
   const left = flow.getBoundingClientRect().left - flow.scrollLeft, r = document.createRange();
@@ -248,8 +259,8 @@ let origGen = 0;
 async function renderOrig(dir = 0) {
   const gen = ++origGen;
   const m = L.phone ? 6 : 16, bw = L.P - 2 * m, bh = L.H - 2 * m;
-  origPage = clamp(origPage, 1, origN);
-  if (L.cols === 2 && origPage % 2 === 0) origPage -= 1;   // spreads are (1,2) (3,4) ...
+  origPage = clamp(origPage, 1, origN); placeOf = cur.id; origTop = 0;
+  if (L.cols === 2 && origPage % 2 === 0) { origTop = origPage; origPage -= 1; }   // spreads are (1,2) (3,4) ...
   cvR.style.display = L.cols === 2 && origPage + 1 <= origN ? '' : 'none';
   await Promise.all([
     cur.renderPage(origPage, cvL, bw, bh),
@@ -298,14 +309,14 @@ let saveT;
 function savePos() {
   if (!cur) return; clearTimeout(saveT);
   saveT = setTimeout(() => {
+    if (!cur || placeOf !== cur.id) return;
     let pct;
     if (cur.mode === 'orig') pct = (origPage - 1) / Math.max(1, origN - 1);
     else { const tot = totalSpreads(); pct = tot > 1 ? (prefixSpreads(pos.c) + pos.s) / (tot - 1) : 1; }
-    const o = { mode: cur.mode, c: pos.c, f: pos.n ? pos.s / pos.n : 0, page: origPage, pct, t: Date.now() };
-    localStorage.setItem('reader.pos.' + cur.id, JSON.stringify(o)); saveSnip();
+    localStorage.setItem('reader.pos.' + cur.id, JSON.stringify({ ...placeNow(), pct })); saveSnip();
   }, 250);
 }
-window.addEventListener('pagehide', () => { clearTimeout(saveT); if (cur) { const o = { mode: cur.mode, c: pos.c, f: pos.n ? pos.s / pos.n : 0, page: origPage, pct: undefined, t: Date.now() }; const old = safeJson(localStorage.getItem('reader.pos.' + cur.id), {}); localStorage.setItem('reader.pos.' + cur.id, JSON.stringify({ ...old, ...o, pct: old.pct })); } });
+window.addEventListener('pagehide', () => { clearTimeout(saveT); if (cur && placeOf === cur.id) { const old = safeJson(localStorage.getItem('reader.pos.' + cur.id), {}); localStorage.setItem('reader.pos.' + cur.id, JSON.stringify({ ...placeNow(), pct: old.pct })); } });
 
 /* ---------------- turning ---------------- */
 async function turn(dir) {
@@ -359,7 +370,9 @@ function relayout(keepFraction = true) {
   applyLayout();
   if (L.sig === old) return;
   measureGen++; measuring = false; spreads = []; words = [];
-  if (cur.mode === 'orig') { renderOrig(); return; }
+  if (cur.mode === 'orig') { if (origTop) origPage = origTop; renderOrig(); return; }
+  if (goingTo) { renderChapter(goingTo.c, goingTo.target); return; }
+  if (placeOf !== cur.id) return;   // still opening: openBook lays the page out itself
   renderChapter(pos.c, keepFraction && pageTop != null ? { keep: pageTop } : { f: keepFraction ? f : 0 });
 }
 
@@ -439,7 +452,7 @@ function saveSnip() {
     if (g && flow.contains(g.startContainer)) { const el0 = g.startContainer.nodeType === 1 ? g.startContainer : g.startContainer.parentElement; const k = ps.findIndex(n => n === el0 || n.contains(el0)); if (k >= 0) idx = k; }
     const sn = pickSnippet(ps.map(n => n.textContent), idx); if (!sn) return;
     const t0 = cur.chapters[pos.c]?.title;
-    localStorage.setItem('reader.snip.' + cur.id, JSON.stringify({ title: cur.meta.title || '', ch: t0 && !/^(null|undefined)$/i.test(t0) ? t0 : '', ...sn, nl: pnL.textContent, nr: pnR.textContent }));
+    localStorage.setItem('reader.snip.' + cur.id, JSON.stringify({ title: cur.meta.title || '', ch: t0 && !/^(null|undefined)$/i.test(t0) ? t0 : '', ...sn, nl: pnL.textContent, nr: L.single ? '' : pnR.textContent }));
   } catch {}
 }
 const fileTitle = (t) => { t = (t || '').trim(); return /^[a-z0-9_.-]+$/.test(t) ? t.replace(/\.(epub|pdf)$/i, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : t; };
@@ -616,7 +629,7 @@ async function importFile(file) {
 
 /* ---------------- open / close a book ---------------- */
 async function openBook(id, opts = {}) {
-  narr?.bookClosed();
+  narr?.bookClosed(); savePosNow();
   try {
     busy('Opening…');
     const rec = await db.get('books', id); if (!rec) throw new Error('Book not found');
@@ -634,8 +647,8 @@ async function openBook(id, opts = {}) {
     if (!b.meta.title) b.meta.title = rec.title;
     if (cloud.signedIn()) { busy('Checking your cloud shelf…'); await Promise.race([cloud.sync(), sleep(2500)]); busy('Opening…'); }
     const saved = posOf(id);
-    cur = { id, ...b, mode: 'book' };
-    if (rec.kind === 'pdf') { cur.mode = saved?.mode || (b.scanned ? 'orig' : 'book'); }
+    cur = { id, ...b, mode: 'book' }; placeOf = ''; goingTo = null; origTop = 0;
+    if (rec.kind === 'pdf') { cur.mode = saved?.mode || (b.scanned ? 'orig' : 'book'); origPage = saved?.page || 1; }
     document.body.classList.remove('view-library'); document.body.classList.add('reading', 'view-reader');
     $('#library').hidden = true; $('#discover').hidden = true; $('#reader').hidden = false; $('#bottombar').hidden = false;
     $('#btnMode').hidden = rec.kind !== 'pdf';
@@ -644,8 +657,8 @@ async function openBook(id, opts = {}) {
     localStorage.setItem('reader.last', id);
     buildToc(); await loadAnns(); $('#allnotes').hidden = true; $('#library').hidden = true;   // (was hideAllNotes(), which re-showed the shelf behind the book)
     await sleep(30); applyLayout();
-    if (cur.mode === 'orig') { origPage = saved?.page || 1; await renderOrig(); }
-    else await renderChapter(clamp(saved?.c ?? 0, 0, cur.chapters.length - 1), { f: saved?.f || 0 });
+    if (cur.mode === 'orig') await renderOrig();
+    else await renderChapter(clamp(saved?.c ?? 0, 0, cur.chapters.length - 1), placeTarget(saved));
     busy(); wake(); narr?.bookOpened();
     if (opts.jump) await goAnn(opts.jump, id);
   } catch (e) { console.error(e); busy(); toast('Could not open book: ' + (e.message || e)); showLibrary(); }
@@ -661,7 +674,7 @@ function showLibrary() {
   if (cur) { cur.dispose?.(); cur = null; }
   renderShelf();
 }
-function savePosNow() { clearTimeout(saveT); if (!cur) return; const tot = cur.mode === 'orig' ? null : totalSpreads(); const pct = cur.mode === 'orig' ? (origPage - 1) / Math.max(1, origN - 1) : (tot > 1 ? (prefixSpreads(pos.c) + pos.s) / (tot - 1) : 1); localStorage.setItem('reader.pos.' + cur.id, JSON.stringify({ mode: cur.mode, c: pos.c, f: pos.n ? pos.s / pos.n : 0, page: origPage, pct, t: Date.now() })); }
+function savePosNow() { clearTimeout(saveT); if (!cur || placeOf !== cur.id) return; const tot = cur.mode === 'orig' ? null : totalSpreads(); const pct = cur.mode === 'orig' ? (origPage - 1) / Math.max(1, origN - 1) : (tot > 1 ? (prefixSpreads(pos.c) + pos.s) / (tot - 1) : 1); localStorage.setItem('reader.pos.' + cur.id, JSON.stringify({ ...placeNow(), pct })); }
 function modeLabel() { $('#btnModeLabel').textContent = cur?.mode === 'orig' ? 'Book mode' : 'Original'; }
 async function switchMode() {
   narr?.bookClosed();
@@ -986,7 +999,7 @@ function openPanel(id) {
   closePop(); const p = $(id); p.hidden = false; $('#scrim').hidden = false;
   document.querySelectorAll('#topbar, #library, #allnotes, #discover, #reader, #bottombar').forEach(n => n.setAttribute('inert', ''));
   setTimeout(() => ((matchMedia('(pointer:coarse)').matches ? null : $('input,select,button:not([data-close])', p)) || p).focus?.(), 30);   // touch: focus the panel itself, or the on-screen keyboard jumps up over it
-  if (id === '#tocPanel') { markToc(); $('#tocList .cur')?.scrollIntoView({ block: 'center' }); }
+  if (id === '#tocPanel') { markToc(); p.scrollTop = 0; const n = $('#tocList .cur'); if (n && n.getBoundingClientRect().bottom > innerHeight - 24) n.scrollIntoView({ block: 'center' }); }   // short lists stay at the top, so "Go to page" is whole
 }
 function closePanels(keepFocus) {
   const was = panelOpen();

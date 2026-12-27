@@ -85,7 +85,10 @@ export async function openEpub(blob) {
     const srcBody = doc.body || ns(doc.documentElement, 'body')[0];
     const out = document.implementation.createHTMLDocument('');
     const body = out.body; if (srcBody) body.appendChild(out.importNode(srcBody, true));
-    body.querySelectorAll('script,style,link,meta,iframe,object,embed,form,audio,video,noscript,title').forEach(n => n.remove());
+    // Clean what the page will really show: XHTML keeps <IFRAME> or ONCLICK in capitals apart from their lower-case names, and showing the chapter turns
+    // them into real ones. Written out and read once as HTML, every name is lower case before the cleaning starts.
+    body.innerHTML = body.innerHTML;
+    body.querySelectorAll('script,style,link,meta,base,iframe,frame,frameset,object,embed,form,audio,video,noscript,template,title').forEach(n => n.remove());
     body.querySelectorAll('[style]').forEach(n => n.removeAttribute('style'));
     body.querySelectorAll('*').forEach(n => { for (const a of [...n.attributes]) if (/^on/i.test(a.name)) n.removeAttribute(a.name); });
     // svg wrapping a single image (common for covers) -> plain img
@@ -99,7 +102,7 @@ export async function openEpub(blob) {
       const r = resolve(m.href, src); const u = await blobUrl(r.path);
       if (u) img.setAttribute('src', u); else img.remove();
     }
-    for (const a of body.querySelectorAll('a[href]')) {
+    for (const a of body.querySelectorAll('a[href],area[href]')) {
       const h = a.getAttribute('href');
       if (/^(https?:|mailto:)/i.test(h)) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); }
       else { const r = resolve(m.href, h); a.setAttribute('href', '#'); a.dataset.int = r.path + '#' + r.frag; }

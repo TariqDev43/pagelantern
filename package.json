@@ -1,6 +1,6 @@
 {
   "name": "pagelantern",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "private": true,
   "description": "Pagelantern: an open-book EPUB and PDF reader that runs in your browser or as a desktop app. No dependencies for the web app.",
   "type": "module",
