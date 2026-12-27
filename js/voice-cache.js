@@ -8,8 +8,8 @@ function open() {
   return _db ||= new Promise((res, rej) => {
     const r = indexedDB.open('vellum-voice', 1);
     r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('clips', { keyPath: 'k' }); d.createObjectStore('idx', { keyPath: 'k' }); d.createObjectStore('resume', { keyPath: 'bookId' }); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); _db = null; }; r.result.onclose = () => { _db = null; }; res(r.result); }; r.onerror = () => rej(r.error);
+  }).catch((e) => { _db = null; throw e; });   // a failed open is not remembered
 }
 const done = (t) => new Promise((ok, no) => { t.oncomplete = () => ok(); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 const req = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });

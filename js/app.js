@@ -1,5 +1,6 @@
 import { VERSION } from './version.js';
 import * as db from './db.js';
+import { isLibraryError, showUnreadable, notSaved, updateNote, refusal, keepOpened } from './library.js';
 import { openEpub } from './epub.js';
 import { initDiscover } from './discover.js';
 import { initCloud } from './cloud.js';
@@ -503,6 +504,9 @@ async function renderHero(books) {
   hero.setAttribute('aria-label', lead ? 'Continue reading: ' + lead : 'Welcome'); fitHero();
 }
 async function renderShelf() {
+  try { await drawShelf(); } catch (e) { if (!isLibraryError(e)) throw e; showUnreadable(e); }   // never an empty shelf in place of an error
+}
+async function drawShelf() {
   const local = (await db.all('books')).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
   const have = new Set(local.map(b => b.id));
   const away = cloud.cloudBooks().filter(b => !have.has(b.id)).sort((a, b) => (b.added || 0) - (a.added || 0)).map(b => ({ ...b, inCloudOnly: true }));
@@ -653,7 +657,7 @@ async function openBook(id, opts = {}) {
     $('#library').hidden = true; $('#discover').hidden = true; $('#reader').hidden = false; $('#bottombar').hidden = false;
     $('#btnMode').hidden = rec.kind !== 'pdf';
     document.body.classList.toggle('original', cur.mode === 'orig'); modeLabel();
-    rec.opened = Date.now(); db.put('books', rec);
+    rec.opened = Date.now(); keepOpened(db, rec);
     localStorage.setItem('reader.last', id);
     buildToc(); await loadAnns(); $('#allnotes').hidden = true; $('#library').hidden = true;   // (was hideAllNotes(), which re-showed the shelf behind the book)
     await sleep(30); applyLayout();
@@ -695,8 +699,8 @@ async function switchMode() {
 /* ---------------- annotations: highlights, notes, bookmarks (IndexedDB 'anns', per book id) ---------------- */
 let anns = [], lastSel = null;
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 9));
-const annSave = (x) => { x.u = Date.now(); return db.put('anns', x).catch(e => console.error(e)); };   // u = last change (cloud shelf: newest change wins)
-const annDel = (id) => { const x = anns.find(a => a.id === id) || {}; return db.put('anns', { id, bookId: x.bookId ?? cur?.id, deleted: true, u: Date.now() }).catch(e => console.error(e)); };   // a tombstone, so other devices delete it too
+const annSave = (x) => { x.u = Date.now(); return db.put('anns', x).catch(e => { console.error(e); notSaved(); }); };   // u = last change (cloud shelf: newest change wins)
+const annDel = (id) => { const x = anns.find(a => a.id === id) || {}; return db.put('anns', { id, bookId: x.bookId ?? cur?.id, deleted: true, u: Date.now() }).catch(e => { console.error(e); notSaved('delete'); }); };   // a tombstone, so other devices delete it too
 const bms = () => anns.filter(x => x.type === 'bm');
 async function loadAnns() {
   anns = cur ? await db.annsOfBook(cur.id) : [];
@@ -1067,7 +1071,7 @@ async function checkUpdate() {
     const t = await (await fetch('js/version.js?' + Date.now(), { cache: 'no-store' })).text();
     const v = /VERSION\s*=\s*'([^']+)'/.exec(t)?.[1];
     msg.textContent = v && v !== VERSION ? `New version ${v} found. Reloading…` : `You are on the latest version (v${VERSION}). Refreshing files…`;
-    const files = ['./', 'index.html', 'css/reader.css', 'css/fonts.css', 'js/app.js', 'js/db.js', 'js/epub.js', 'js/pdf.js', 'js/discover.js', 'js/sources.js', 'js/dict.js', 'js/narrator.js', 'js/narrator-split.js', 'js/narrator-queue.js', 'js/voice-cache.js', 'js/tts-worker.js', 'css/narrator.css', 'js/cloud.js', 'js/names.js', 'js/updatepill.js', 'js/version.js'];
+    const files = ['./', 'index.html', 'css/reader.css', 'css/fonts.css', 'js/app.js', 'js/db.js', 'js/library.js', 'js/epub.js', 'js/pdf.js', 'js/discover.js', 'js/sources.js', 'js/dict.js', 'js/narrator.js', 'js/narrator-split.js', 'js/narrator-queue.js', 'js/voice-cache.js', 'js/tts-worker.js', 'css/narrator.css', 'js/cloud.js', 'js/names.js', 'js/updatepill.js', 'js/version.js'];
     await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
     savePosNow(); await sleep(500); location.reload();
   } catch { msg.textContent = 'Could not check. Are you online?'; }
@@ -1085,7 +1089,7 @@ function showPill(d) {
 }
 // Desktop step 2 (only after the user pressed Download): progress in the pill and in Settings, then "Restart to update".
 async function downloadUpdate() {
-  if (dlBusy) return; dlBusy = true;
+  if (dlBusy) return; dlBusy = true; updateNote('');
   const pill = $('#updPill'), btn = $('#btnUpdate'), msg = $('#updMsg');
   const set = (t) => { pill.textContent = t; msg.textContent = t; };
   pill.disabled = true; btn.disabled = true; set(progressLabel(0));
@@ -1094,10 +1098,10 @@ async function downloadUpdate() {
   off(); dlBusy = false; btn.disabled = false;
   if (r.state === 'ready') {
     delete btn.dataset.download; btn.dataset.restart = '1'; btn.textContent = 'Restart to update'; msg.textContent = r.message; showPill(desktopPill(r));
-  } else { msg.textContent = r.message || 'The update could not be downloaded.'; if (lastPill) showPill(lastPill); }
+  } else { msg.textContent = r.message || 'The update could not be downloaded.'; updateNote(msg.textContent); if (lastPill) showPill(lastPill); }
 }
 if (window.readerApp) {
-  if (features.updates) startWatcher({ first: 5000, every: 6 * 3600 * 1000, onPill: showPill, check: async () => desktopPill(await window.readerApp.checkForUpdates()) });
+  if (features.updates) startWatcher({ first: 5000, every: 6 * 3600 * 1000, onPill: showPill, check: async () => { const r = await window.readerApp.checkForUpdates(); updateNote(refusal(r)); return desktopPill(r); } });
 } else {
   startWatcher({ first: 5000, every: 30 * 60 * 1000, onPill: showPill, check: async () => {
     const r = await fetch('js/version.js?' + Date.now(), { cache: 'no-store' }); if (!r.ok) return { show: false };
@@ -1138,7 +1142,7 @@ function renderCloud() {
   $('#cErr').textContent = cloud.state.error || ''; $('#cErr').hidden = !cloud.state.error;
   const chip = $('#cloudChip'); if (chip) { chip.hidden = !cloud.state.chip; chip.textContent = '☁ ' + cloud.state.chip; }
   updateBadges(); if (!$('#library').hidden) libHint(shelfN);
-  if (Date.now() - pendT > 800) { pendT = Date.now(); cloud.pendingCount().then(n => { if (n !== pending) { pending = n; renderCloud(); } }); }
+  if (Date.now() - pendT > 800) { pendT = Date.now(); cloud.pendingCount().then(n => { if (n !== pending) { pending = n; renderCloud(); } }).catch(() => {}); }   // an unreadable library has its own screen
 }
 cloud.subscribe(renderCloud); setInterval(() => renderCloud(), 30000);
 const closePop = () => { $('#cloudPop').hidden = true; $('#btnCloud').setAttribute('aria-expanded', 'false'); };
@@ -1314,8 +1318,10 @@ window.readerApp?.onOpenFile?.(async ({ name, data }) => { await importFile(new 
 applyStyle(); initTextures(); applyTheme(); applyType(); buildSettings();
 document.body.classList.add('view-library'); $('#bottombar').hidden = true;
 (async () => {
-  renderBorrow(); await renderShelf(); renderCloud(); syncSoon();
+  renderBorrow(); await renderShelf(); renderCloud();
+  if (document.documentElement.dataset.library) return;
+  syncSoon();
   const last = localStorage.getItem('reader.last');
-  if (last && await db.get('books', last)) await openBook(last);
+  if (last && await db.get('books', last).catch(() => null)) await openBook(last);
 })();
 window.__reader = { cloud, get anns() { return anns; }, openNotes, showAllNotes,  get spreads() { return spreads; }, get words() { return words; }, get cur() { return cur; }, pos, get L() { return L; }, S, turn, VERSION };

@@ -32,8 +32,8 @@ let _db;
 const open = () => _db ||= new Promise((res, rej) => {
   const r = indexedDB.open('reader-dict', 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('cache', { keyPath: 'word' }); r.result.createObjectStore('words', { keyPath: 'word' }); };
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-});
+  r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); _db = null; }; r.result.onclose = () => { _db = null; }; res(r.result); }; r.onerror = () => rej(r.error);
+}).catch((e) => { _db = null; throw e; });   // a failed open is not remembered
 async function tx(store, mode, fn) {
   const d = await open();
   return new Promise((res, rej) => { const t = d.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => res(q && 'result' in q ? q.result : undefined); t.onerror = t.onabort = () => rej(t.error); });

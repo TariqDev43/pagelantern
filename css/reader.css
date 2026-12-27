@@ -607,3 +607,19 @@ body.view-library.scrolled .bar.top{background:var(--desk);box-shadow:0 1px 0 va
   .hopen.welcome .hpages{min-height:180px}
   .gb-body{flex-direction:row}
 }
+
+/* ---------- a library that can't be read, and messages that stay until OK ---------- */
+.lib-screen{position:fixed;inset:0;z-index:90;display:flex;overflow:auto;padding:calc(24px + var(--sat)) 24px calc(24px + var(--sab));background:var(--desk);color:var(--ink)}
+.lib-card{margin:auto;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
+.lib-card h2{margin:0;font-size:24px;line-height:1.25}.lib-card p{margin:0}
+.lib-keep{margin-bottom:8px!important;font-weight:600}
+.lib-small{color:var(--ink2);font-size:14px}.lib-small:empty{display:none}
+.lib-card .btn{min-height:48px;justify-content:center;border-color:var(--line)}
+.lib-card .btn.lib-quiet{margin-top:16px;border-color:transparent;text-decoration:underline}
+.lib-card .btn.lib-danger{color:#a3271f;border-color:currentColor}
+:is([data-theme=night],[data-theme=forest],[data-theme=slate]) .lib-card .btn.lib-danger{color:#f2b8b5}
+#appNotes{position:fixed;right:12px;bottom:calc(84px + var(--sab));z-index:85;display:flex;flex-direction:column;gap:8px;width:min(420px,calc(100% - 24px));pointer-events:none}
+.app-note{pointer-events:auto;display:flex;align-items:center;gap:10px;padding:10px 8px 10px 14px;border-radius:var(--r-md);border:1px solid #a3271f;background:var(--ui);color:var(--ink);box-shadow:0 6px 24px var(--shadow);font-size:14px;line-height:1.4}
+.app-note p{margin:0;flex:1}.app-note .app-ok{min-width:48px;min-height:44px;font-weight:600}
+/* a refused update is said right under the update pill, which sits at the bottom edge of the top bar */
+#appNotes #updNote{position:fixed;right:12px;top:calc(var(--bar-h) + 4px);width:min(420px,calc(100% - 24px));box-sizing:border-box}

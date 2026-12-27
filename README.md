@@ -59,6 +59,10 @@ Keyboard: arrows, Space and Page Up/Down turn pages, `Home`/`End` jump, `N` narr
 - With `node serve.mjs` the page can only talk to its own server. The server contacts a short fixed list of hosts, and only when you use the matching feature: `gutenberg.org`, `archive.org` and `en.wikisource.org` (Discover), `api.dictionaryapi.dev` (a looked-up word), `huggingface.co` and `cdn.jsdelivr.net` (the optional natural voices: exact files only, the engine file pinned by its sha256, and only after you press Download). No cookies are sent. The route rules are in `serve.mjs` and are covered by tests.
 - Optional **sign-in and sync** and the desktop **auto-updater** exist in the code but talk to a server you must set up yourself, and are **off** unless you turn them on in [`pagelantern.config.json`](pagelantern.config.json). Nothing about them is contacted otherwise, and their buttons are hidden.
 
+## A library that can't be read
+
+If the browser (or the desktop app) loses or can't open the stored books, Pagelantern says so instead of showing an empty shelf, and deletes nothing. A small record inside the database and a book count kept beside it tell a lost library from a new one (`js/library.js`). Clearing the site's data, or a private window, is a normal first start.
+
 ## Configuration (`pagelantern.config.json`)
 
 One file switches the two optional network services. Both are off and empty as shipped:
@@ -81,6 +85,7 @@ npm test                    # web app + local server + privacy scanner (no netwo
 cd desktop && npm test      # desktop app logic: updater, zip safety, proxies, config (no network)
 npm i --no-save playwright-core && npm run e2e   # real Chrome: sample book, page turn, dark mode, phone width, with and without proxies
 npm run legacy              # real Chrome: data saved by the old Vellum 1.8.2 (invented test book) still opens
+node test/library-browser.mjs  # real Chrome: lost or blocked library, failed saves, refused update (see the file's first lines)
 npm run scan                # looks for private information and secrets in every tracked file
 ```
 
